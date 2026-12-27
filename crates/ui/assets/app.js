@@ -253,6 +253,9 @@
     if (typeof window.__frameYouTubeLanguageChanged === "function") {
       window.__frameYouTubeLanguageChanged();
     }
+    if (typeof window.__frameWidgetsRedraw === "function") {
+      window.__frameWidgetsRedraw();
+    }
     if (typeof window.__frameMusicLanguageChanged === "function") {
       window.__frameMusicLanguageChanged();
     }
@@ -4675,6 +4678,7 @@
     document.getElementById("view-library").classList.toggle("is-active", isLib);
     document.getElementById("view-discover").classList.toggle("is-active", viewName === "discover");
     document.getElementById("view-music").classList.toggle("is-active", viewName === "music");
+    document.getElementById("view-widgets").classList.toggle("is-active", viewName === "widgets");
     document.getElementById("view-youtube").classList.toggle("is-active", viewName === "youtube");
     document.getElementById("view-displays").classList.toggle("is-active", viewName === "displays");
     document.getElementById("view-settings").classList.toggle("is-active", viewName === "settings");
@@ -4683,6 +4687,8 @@
       renderGrid();
     } else if (viewName === "discover") {
       setDiscoverSource(state.discoverSource);
+    } else if (viewName === "widgets") {
+      if (window.__frameWidgetsOpened) window.__frameWidgetsOpened();
     } else if (viewName === "youtube") {
       if (window.__frameYouTubeTabOpened) window.__frameYouTubeTabOpened();
     } else if (viewName === "displays") {

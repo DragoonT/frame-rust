@@ -1126,6 +1126,7 @@ version = "3.5.0"
 dependencies = [
  "frame-desktop-host",
  "frame-scene",
+ "frame-widgets",
  "gtk",
  "image",
  "raw-window-handle",

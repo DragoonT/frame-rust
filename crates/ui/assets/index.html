@@ -6,6 +6,7 @@
   <title>frame-rust</title>
   <link rel="stylesheet" href="styles.css" />
   <link rel="stylesheet" href="picker.css" />
+  <link rel="stylesheet" href="widgets.css" />
 </head>
 <body>
   <div id="app-backdrop" class="app-backdrop" aria-hidden="true"><i></i><i></i></div>
@@ -38,6 +39,17 @@
             </svg>
             <span data-i18n="nav.favorites">Favorites</span>
             <span class="tab-count" id="nav-fav-count">0</span>
+          </button>
+
+          <button class="folder-tab" data-view="widgets" role="tab" aria-selected="false" title="Clocks, readings and controls on your desktop" data-i18n-title="widgets.tabTitle" hidden>
+            <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45">
+              <rect x="2" y="2" width="5.2" height="5.2" rx="1.3"/>
+              <rect x="8.8" y="2" width="5.2" height="5.2" rx="1.3"/>
+              <rect x="2" y="8.8" width="5.2" height="5.2" rx="1.3"/>
+              <circle cx="11.4" cy="11.4" r="2.6"/>
+            </svg>
+            <span data-i18n="nav.widgets">Widgets</span>
+            <span class="tab-count" id="nav-widget-count">0</span>
           </button>
 
           <button class="folder-tab" data-view="music" role="tab" aria-selected="false" title="Show the song that is playing on your desktop" data-i18n-title="music.tabTitle">
@@ -960,6 +972,34 @@
           </section>
 
           <div class="displays-list" id="displays-list"></div>
+        </div>
+      </main>
+
+      <main class="view view-scroll" id="view-widgets">
+        <div class="page-container">
+          <div class="page-head-row">
+            <div>
+              <h1 class="page-title" data-i18n="widgets.title">Widgets</h1>
+              <p class="page-subtitle" data-i18n="widgets.subtitle">Drag a widget to move it, right-click it for size and more.</p>
+            </div>
+            <div class="header-actions">
+              <button class="win-btn" id="widgets-arrange" data-i18n="widgets.arrange" hidden>Line them up</button>
+              <button class="win-btn" id="widgets-reload" data-i18n="common.refresh">Refresh</button>
+              <button class="win-btn" id="widgets-folder" data-i18n="widgets.openFolder">Widgets folder</button>
+            </div>
+          </div>
+
+          <h2 class="widgets-heading" data-i18n="widgets.onDesktop">On your desktop</h2>
+          <p class="widget-note" id="widgets-empty" data-i18n="widgets.none">Nothing yet. Add one from the gallery below.</p>
+          <div class="widgets-shown" id="widgets-shown"></div>
+
+          <div class="widgets-gallery-head">
+            <h2 class="widgets-heading" data-i18n="widgets.gallery">Gallery</h2>
+            <div class="win-pivot" id="widgets-categories"></div>
+          </div>
+          <div class="win-card widgets-broken" id="widgets-broken" hidden></div>
+          <div class="widgets-gallery" id="widgets-gallery"></div>
+          <datalist id="widget-fonts"></datalist>
         </div>
       </main>
 
@@ -2034,6 +2074,7 @@
 
   <script src="app.js"></script>
   <script src="music.js"></script>
+  <script src="widgets.js"></script>
   <script src="previews.js"></script>
   <script src="picker.js"></script>
   <script src="youtube.js"></script>

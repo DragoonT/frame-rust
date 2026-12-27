@@ -95,6 +95,8 @@ const APP_JS: &str = include_str!("../assets/app.js");
 const PREVIEWS_JS: &str = include_str!("../assets/previews.js");
 const YOUTUBE_JS: &str = include_str!("../assets/youtube.js");
 const MUSIC_JS: &str = include_str!("../assets/music.js");
+const WIDGETS_JS: &str = include_str!("../assets/widgets.js");
+const WIDGETS_CSS: &str = include_str!("../assets/widgets.css");
 
 /// Embedded Simplified Chinese translation catalog (served only when `zh-CN` is selected).
 pub const ZH_CN_JSON: &str = include_str!("../assets/i18n/zh-CN.json");
@@ -130,6 +132,9 @@ pub struct PreviewRegistry {
     /// Files of the open Browse Folder picker, served under `browse/`.
     #[cfg(any(windows, target_os = "linux"))]
     pub browse: crate::browse::BrowseRegistry,
+    /// Where the widgets' files are, for their previews.
+    #[cfg(windows)]
+    pub widgets_data: Arc<RwLock<Option<PathBuf>>>,
 }
 
 impl PreviewRegistry {
@@ -175,6 +180,12 @@ pub fn serve_ui_request(
             PICKER_JS,
         ),
         "picker.css" => text_response(StatusCode::OK, "text/css; charset=utf-8", PICKER_CSS),
+        "widgets.css" => text_response(StatusCode::OK, "text/css; charset=utf-8", WIDGETS_CSS),
+        "widgets.js" => text_response(
+            StatusCode::OK,
+            "application/javascript; charset=utf-8",
+            WIDGETS_JS,
+        ),
         "youtube.js" => text_response(
             StatusCode::OK,
             "application/javascript; charset=utf-8",
@@ -215,6 +226,14 @@ pub fn serve_ui_request(
             #[cfg(any(windows, target_os = "linux"))]
             if let Some(rest) = other.strip_prefix("browse/") {
                 return crate::browse::serve(&previews.browse, rest);
+            }
+            #[cfg(windows)]
+            if let Some(id) = other.strip_prefix("widget/") {
+                return serve_widget(previews, &percent_decode(id), false);
+            }
+            #[cfg(windows)]
+            if let Some(id) = other.strip_prefix("widget-instance/") {
+                return serve_widget(previews, &percent_decode(id), true);
             }
             if let Some(encoded_key) = other.strip_prefix("preview/") {
                 serve_preview(previews, encoded_key, request.uri().query())
@@ -922,6 +941,62 @@ pub(crate) fn load_or_build_thumbnail(key: &str, path: &Path) -> Option<Vec<u8>>
             }
         }
         Some(jpeg)
+    }
+}
+
+/// A widget drawn with sample readings: one of the gallery, or one on the desktop with its
+/// settings.
+#[cfg(windows)]
+fn serve_widget(
+    previews: &PreviewRegistry,
+    id: &str,
+    instance: bool,
+) -> Response<Cow<'static, [u8]>> {
+    use frame_widgets::config::{Config, Instance, Paths};
+
+    let Some(data) = previews.widgets_data.read().ok().and_then(|d| d.clone()) else {
+        return not_found("No widgets folder");
+    };
+    let paths = Paths::in_data_folder(&data);
+    let shown = if instance {
+        let config: Config = frame_widgets::config::load(&paths.config);
+        match config.instances.into_iter().find(|i| i.id == id) {
+            Some(found) => found,
+            None => return not_found("No such widget"),
+        }
+    } else {
+        Instance {
+            widget: id.to_string(),
+            ..Instance::default()
+        }
+    };
+    let library = frame_widgets::library::Library::load(&paths.folder);
+    let Some(entry) = library.entries.get(&shown.widget) else {
+        return not_found("No such widget");
+    };
+    let drawn = frame_widgets::win::render::Renderer::new()
+        .map_err(|e| e.to_string())
+        .and_then(|mut renderer| {
+            frame_widgets::win::preview::draw(&mut renderer, entry, &shown, 1.5, false)
+        })
+        .and_then(|picture| {
+            let mut png = std::io::Cursor::new(Vec::new());
+            picture
+                .write_to(&mut png, image::ImageFormat::Png)
+                .map_err(|e| e.to_string())?;
+            Ok(png.into_inner())
+        });
+    match drawn {
+        Ok(png) => Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, "image/png")
+            .header(header::CACHE_CONTROL, "no-store")
+            .body(Cow::Owned(png))
+            .unwrap_or_else(|_| Response::new(Cow::Borrowed(b"".as_slice()))),
+        Err(err) => {
+            tracing::warn!("widget preview {id}: {err}");
+            not_found("Could not draw")
+        }
     }
 }
 

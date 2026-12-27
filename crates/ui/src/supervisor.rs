@@ -270,6 +270,14 @@ impl WallpaperSupervisor {
         }
     }
 
+    /// Lets `child` end when the app does.
+    #[cfg(windows)]
+    pub fn adopt(&self, child: &Child) {
+        if let Some(job) = &self.job {
+            job.assign(child);
+        }
+    }
+
     /// Returns the resolved path of the background worker executable.
     #[must_use]
     pub fn worker_executable(&self) -> &Path {

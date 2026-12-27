@@ -22,12 +22,44 @@ use crate::window::WindowsAccentPalette;
 use crate::workshop::WorkshopQuery;
 use crate::workshop::detect_workshop_dir;
 
+/// What to change of a widget on the desktop; what is absent stays.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct WidgetChange {
+    /// Settings to set, by key.
+    pub settings: Option<std::collections::BTreeMap<String, serde_json::Value>>,
+    /// Back to the widget's own defaults.
+    pub reset_settings: bool,
+    pub scale: Option<f32>,
+    pub locked: Option<bool>,
+    pub topmost: Option<bool>,
+    pub enabled: Option<bool>,
+}
+
 /// Incoming JSON message sent from `app.js` via `window.ipc.postMessage(...)`.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "cmd", rename_all = "camelCase")]
 pub enum UiRequest {
     /// Initial hydration request once the DOM has mounted.
     Bootstrap,
+    /// The Widgets tab asks for the gallery and what is on the desktop.
+    WidgetsState,
+    /// Put a widget of the gallery on the desktop.
+    WidgetAdd {
+        widget: String,
+    },
+    /// Change a widget on the desktop.
+    WidgetChange {
+        id: String,
+        #[serde(flatten)]
+        change: WidgetChange,
+    },
+    WidgetRemove {
+        id: String,
+    },
+    /// Line the widgets up again.
+    WidgetsArrange,
+    WidgetsOpenFolder,
     /// Persist and apply the selected UI language immediately.
     SetLanguage {
         /// Language code (`"en"`, `"zh-CN"`, `"tr"`, `"es"`, `"ar"`, `"fa"`, or `"ru"`).

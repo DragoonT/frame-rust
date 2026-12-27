@@ -1,0 +1,34 @@
+/* The Widgets tab. */
+[data-view="widgets"][hidden] { display: none; }
+.widgets-heading { font-size: 14px; font-weight: 600; margin: 4px 0 0; }
+.widget-note { color: var(--text-tertiary); font-size: 12px; margin: 0; }
+.widgets-shown { display: flex; flex-direction: column; gap: 10px; }
+.widget-row { display: grid; grid-template-columns: 240px 1fr; gap: 16px; align-items: start; }
+.widget-row-main { display: flex; flex-direction: column; gap: 12px; min-width: 0; grid-column: 2; }
+.widget-row-head { display: flex; align-items: center; gap: 10px; }
+.widget-row-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.widget-row-name strong { font-size: 13px; font-weight: 600; }
+.widget-row-name span { font-size: 12px; color: var(--text-tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The backdrop stands for a wallpaper, so that see-through cards read as they will. */
+.widget-shot { display: flex; align-items: center; justify-content: center; min-height: 112px; padding: 14px; border-radius: 6px; background: linear-gradient(135deg, #243250, #4a2d45 55%, #2b4a52); overflow: hidden; }
+.widget-shot img { width: auto; height: auto; object-fit: contain; }
+.widget-panel { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--stroke-subtle); padding-top: 12px; }
+.widget-field { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12px; min-height: 28px; }
+.widget-panel > .win-btn { align-self: flex-start; }
+.widget-colour-row { display: flex; align-items: center; gap: 8px; }
+.widget-colour { width: 36px; height: 26px; padding: 0; border: 1px solid var(--stroke-strong); border-radius: 4px; background: var(--input-fill); cursor: pointer; }
+.widget-alpha { width: 110px; }
+.widget-number { min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
+.widget-text { width: 220px; max-width: 60%; background: var(--input-fill); color: var(--text-primary); border: 1px solid var(--stroke-card); border-bottom-color: var(--stroke-input-bottom); border-radius: 4px; padding: 5px 8px; font: inherit; }
+.widget-text:focus { outline: none; border-bottom-color: var(--accent); background: var(--input-focus); }
+.widgets-gallery-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 8px; }
+.widgets-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 12px; }
+.widget-card { display: flex; flex-direction: column; gap: 10px; background: var(--card-fill); border: 1px solid var(--stroke-card); border-top-color: var(--stroke-top); border-radius: 6px; padding: 10px; }
+.widget-card .widget-shot { height: 218px; }
+.widget-card-foot { display: flex; align-items: center; gap: 10px; }
+.widgets-broken { font-size: 12px; border-color: rgba(252, 225, 0, 0.4); }
+.widgets-broken p { margin: 6px 0 0; color: var(--text-secondary); word-break: break-word; }
+@media (max-width: 760px) {
+  .widget-row { grid-template-columns: 1fr; }
+  .widget-row-main { grid-column: 1; }
+}
