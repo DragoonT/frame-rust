@@ -267,4 +267,12 @@ mod tests {
         );
         assert_eq!(encode("İzmir & co"), "%C4%B0zmir%20%26%20co");
     }
+
+    #[test]
+    #[ignore = "asks the real service"]
+    fn the_service_answers() {
+        let reading = fetch("Ankara", "tr-TR").unwrap();
+        println!("{reading:?}");
+        assert!((-60.0..=60.0).contains(&reading.temperature));
+    }
 }
