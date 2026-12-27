@@ -44,6 +44,8 @@ pub struct Names {
     /// Monday first.
     pub days: [String; 7],
     pub short_days: [String; 7],
+    /// As a calendar's column heads are written.
+    pub shortest_days: [String; 7],
     pub am: String,
     pub pm: String,
 }
@@ -60,6 +62,7 @@ impl Default for Names {
             short_months: twelve("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec"),
             days: seven("Monday Tuesday Wednesday Thursday Friday Saturday Sunday"),
             short_days: seven("Mon Tue Wed Thu Fri Sat Sun"),
+            shortest_days: seven("Mo Tu We Th Fr Sa Su"),
             am: "AM".into(),
             pm: "PM".into(),
         }
@@ -258,9 +261,15 @@ impl Values {
         self.flag("calendar.current", offset == 0);
     }
 
-    /// What is left until the start of `target` (`2027-01-31`), as `countdown.*`.
+    /// What is left until the start of `target` (`2027-01-31`; the next New Year when empty),
+    /// as `countdown.*`.
     pub fn count_down(&mut self, target: &str) {
-        let Some((year, month, day)) = date(target) else {
+        let asked = if target.trim().is_empty() {
+            Some((i32::from(self.clock.year) + 1, 1, 1))
+        } else {
+            date(target)
+        };
+        let Some((year, month, day)) = asked else {
             self.flag("countdown.ready", false);
             return;
         };

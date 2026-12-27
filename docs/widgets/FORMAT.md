@@ -47,12 +47,12 @@ suffix (`"{settings.accent}80"`), or a gradient `{ "from": "#...", "to": "#...",
 | `rect` | `fill`, `stroke`, `stroke_width` (1), `radius` (0) | a large radius gives a pill |
 | `circle` | `fill`, `stroke`, `stroke_width` (1), `dash` | the circle inside the box |
 | `line` | `color`, `width` (1), `round` (false), `dash` | from (x, y) to (x+w, y+h) |
-| `text` | `text`, `size` (16), `weight`, `font` (Segoe UI), `color` (white), `align` left/center/right, `valign` top/middle/bottom (middle), `spacing` (0), `uppercase`, `wrap` | long unwrapped text ends in an ellipsis |
+| `text` | `text`, `size` (16), `weight`, `font` (Segoe UI), `color` (white), `align` left/center/right, `valign` top/middle/bottom (middle), `spacing` (0), `uppercase`, `wrap`, `shadow` | long unwrapped text ends in an ellipsis; `shadow` is a colour drawn a little lower |
 | `matrix` | `text`, `color`, `off`, `align` | 5x7 dot letters (`0-9 A-Z : . - ° % / +`), or a picture: `@sun @moon @partly @cloudy @fog @rain @snow @storm @heart`. `@{weather.icon}` picks by the weather |
 | `image` | `source`, `radius`, `fit` cover/contain | a file in the folder, or `{media.cover}`; a radius of half the box makes it round |
 | `ring` | `value`, `max` (100), `thickness` (6), `color`, `track`, `start` (0 = twelve o'clock), `sweep` (360), `dash` | an arc gauge |
 | `bar` | `value`, `max` (100), `color`, `track`, `radius`, `vertical` | |
-| `graph` | `source` (`cpu.usage` without braces), `max` (highest seen when absent), `color`, `fill`, `width` (2) | the last 90 readings |
+| `graph` | `source` (`cpu.usage` without braces), `max` (highest seen when absent), `floor` (the lowest that highest may be), `color`, `fill`, `width` (2) | the last 90 readings |
 | `spectrum` | `bars` (32), `gap` (3), `color`, `radius`, `mirror` | the sound being played |
 | `calendar` | `color`, `muted`, `accent` (behind today), `accent_text`, `size` (13), `sunday_first` | weekday names and the days of a month |
 | `button` | `action`, `icon`, `color` | `media.previous`, `media.toggle`, `media.next`, `calendar.previous`, `calendar.next`, `calendar.today`; icons `play pause toggle next previous left right` |
@@ -62,14 +62,15 @@ units; `[0, 5]` gives a row of dots.
 
 ## Values
 
-`{source.field:format}`. Number formats: `0`, `00`, `0.0`, `bytes`, `rate`, `duration`. Text
-formats: `upper`, `lower`. A missing value shows as `–`.
+`{source.field:format}`. Number formats: `0`, `00`, `0.0`, `floor` (never rounded up), `bytes`,
+`rate`, `duration` (`3:42:00`, `3d 3h`). Text formats: `upper`, `lower`. A missing value shows as
+`–`.
 
 | Source | Fields |
 |---|---|
 | time | `{time:HH:mm}` (patterns `HH H hh h mm ss tt dddd ddd dd d MMMM MMM MM M yyyy yy`, `'quoted'`); `time.hour minute second day month year hourAngle minuteAngle secondAngle dayProgress weekProgress monthProgress yearProgress` |
 | calendar | `calendar.month` (name of the month shown), `calendar.year`, `calendar.current` |
-| countdown | `countdown.days hours minutes ready passed`, from a `text` setting `date` (`2027-01-01`) |
+| countdown | `countdown.days hours minutes ready passed`, from a `text` setting `date` (`2027-01-01`; empty means the next New Year) |
 | cpu | `cpu.usage` |
 | memory | `memory.usage used free total` (bytes) |
 | disk | `disk.usage used free total` (the system drive) |

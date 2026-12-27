@@ -1,0 +1,44 @@
+{
+  "name": "Album Art",
+  "description": "A large album cover with the song and controls below",
+  "category": "media",
+  "author": "frame-rust",
+  "size": [336, 512],
+  "settings": [
+    { "key": "accent", "type": "color", "label": "Accent", "default": "#ff7a5c" },
+    { "key": "background", "type": "color", "label": "Background", "default": "#121318c0" }
+  ],
+  "elements": [
+    { "type": "rect", "w": 336, "h": 512, "radius": 20, "fill": "{settings.background}", "stroke": "#ffffff14" },
+
+    { "type": "rect", "x": 16, "y": 16, "w": 304, "h": 304, "radius": 12, "fill": { "from": "#ffffff18", "to": "#ffffff06", "angle": 90 } },
+    { "type": "circle", "x": 108, "y": 108, "w": 120, "h": 120, "stroke": "#ffffff1c" },
+    { "type": "circle", "x": 80, "y": 80, "w": 176, "h": 176, "stroke": "#ffffff0e" },
+    { "type": "text", "x": 108, "y": 108, "w": 120, "h": 120, "text": "\uE8D6", "font": "Segoe MDL2 Assets", "size": 44, "color": "#ffffff60", "align": "center" },
+    { "type": "image", "x": 16, "y": 16, "w": 304, "h": 304, "source": "{media.cover}", "radius": 12 },
+
+    { "type": "text", "visible": "{media.present}", "x": 24, "y": 334, "w": 288, "h": 30, "text": "{media.title}", "size": 21, "weight": "semibold", "align": "center" },
+    { "type": "text", "visible": "{media.present}", "x": 24, "y": 364, "w": 288, "h": 20, "text": "{media.artist}", "size": 13, "color": "#ffffffa6", "align": "center" },
+    { "type": "text", "visible": "!{media.present}", "x": 24, "y": 334, "w": 288, "h": 30, "text": "Nothing playing", "size": 21, "weight": "semibold", "color": "#ffffffc0", "align": "center" },
+    { "type": "text", "visible": "!{media.present}", "x": 24, "y": 364, "w": 288, "h": 20, "text": "Music from any player shows up here", "size": 13, "color": "#ffffffa6", "align": "center" },
+
+    { "type": "rect", "x": 24, "y": 400, "w": 288, "h": 4, "radius": 2, "fill": "#ffffff1f" },
+    { "type": "bar", "visible": "{media.playing}", "x": 24, "y": 400, "w": 288, "h": 4, "radius": 2, "value": "{media.progress}", "color": "{settings.accent}" },
+    { "type": "bar", "visible": "!{media.playing}", "x": 24, "y": 400, "w": 288, "h": 4, "radius": 2, "value": "{media.progress}", "color": "#ffffff70" },
+
+    { "type": "text", "visible": "{media.present}", "x": 24, "y": 408, "w": 70, "h": 18, "text": "{media.position:duration}", "size": 11, "color": "#ffffffa6" },
+    { "type": "text", "visible": "{media.present}", "x": 242, "y": 408, "w": 70, "h": 18, "text": "{media.duration:duration}", "size": 11, "color": "#ffffffa6", "align": "right" },
+    { "type": "text", "visible": "!{media.present}", "x": 24, "y": 408, "w": 70, "h": 18, "text": "–:––", "size": 11, "color": "#ffffff50" },
+    { "type": "text", "visible": "!{media.present}", "x": 242, "y": 408, "w": 70, "h": 18, "text": "–:––", "size": 11, "color": "#ffffff50", "align": "right" },
+
+    { "type": "circle", "visible": "!{media.present}", "x": 140, "y": 436, "w": 56, "h": 56, "fill": "#ffffff14" },
+    { "type": "button", "visible": "!{media.present}", "x": 76, "y": 442, "w": 44, "h": 44, "action": "media.previous", "icon": "previous", "color": "#ffffff48" },
+    { "type": "button", "visible": "!{media.present}", "x": 140, "y": 436, "w": 56, "h": 56, "action": "media.toggle", "icon": "play", "color": "#ffffff60" },
+    { "type": "button", "visible": "!{media.present}", "x": 216, "y": 442, "w": 44, "h": 44, "action": "media.next", "icon": "next", "color": "#ffffff48" },
+
+    { "type": "circle", "visible": "{media.present}", "x": 140, "y": 436, "w": 56, "h": 56, "fill": "{settings.accent}" },
+    { "type": "button", "visible": "{media.present}", "x": 76, "y": 442, "w": 44, "h": 44, "action": "media.previous", "icon": "previous" },
+    { "type": "button", "visible": "{media.present}", "x": 140, "y": 436, "w": 56, "h": 56, "action": "media.toggle", "icon": "toggle", "color": "#121318" },
+    { "type": "button", "visible": "{media.present}", "x": 216, "y": 442, "w": 44, "h": 44, "action": "media.next", "icon": "next" }
+  ]
+}

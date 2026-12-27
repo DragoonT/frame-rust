@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::format::{Kind, Paint, Widget};
+use crate::format::{Element, Icon, Kind, Paint, Widget};
 use crate::value::{Value, Values};
 
 /// The parts of a template: plain text, or a path with its format.
@@ -33,11 +33,13 @@ fn number(value: f64, format: &str) -> String {
         "bytes" | "rate" => {
             let mut amount = value.max(0.0);
             let mut unit = 0;
-            while amount >= 1000.0 && unit < 4 {
+            // What would be written as 1000 moves to the next unit.
+            while amount >= 999.5 && unit < 4 {
                 amount /= 1024.0;
                 unit += 1;
             }
-            let digits = usize::from(amount < 10.0 && unit > 0);
+            // One decimal where it says something: small figures, and gigabytes under 100.
+            let digits = usize::from(unit > 0 && (amount < 10.0 || (unit >= 3 && amount < 100.0)));
             let suffix = ["B", "KB", "MB", "GB", "TB"][unit];
             let per_second = if format == "rate" { "/s" } else { "" };
             format!("{amount:.digits$} {suffix}{per_second}")
@@ -45,12 +47,16 @@ fn number(value: f64, format: &str) -> String {
         "duration" => {
             let seconds = value.max(0.0) as u64;
             let (h, m, s) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
-            if h > 0 {
+            if h >= 24 {
+                format!("{}d {}h", h / 24, h % 24)
+            } else if h > 0 {
                 format!("{h}:{m:02}:{s:02}")
             } else {
                 format!("{m}:{s:02}")
             }
         }
+        // Never rounded up: 99.9 % of a year is not the whole of it.
+        "floor" => format!("{}", value.floor() as i64),
         _ => {
             let (whole, decimals) = format.split_once('.').unwrap_or((format, ""));
             let width = whole.len().min(12);
@@ -91,6 +97,23 @@ pub fn text(template: &str, values: &Values) -> String {
         .map(|part| match part {
             Ok(plain) => plain.to_string(),
             Err((path, format)) => written(path, format, values),
+        })
+        .collect()
+}
+
+/// `template` in capitals. What the widget's author wrote is English and is cased as such; what
+/// comes from the values is cased by `local`, which knows the user's language.
+#[must_use]
+pub fn capitals(template: &str, values: &Values, local: impl Fn(&str) -> String) -> String {
+    parts(template)
+        .into_iter()
+        .map(|part| match part {
+            Ok(plain) => plain.to_uppercase(),
+            // The weather's words are ours, and English.
+            Err((path @ "weather.condition", format)) => {
+                written(path, format, values).to_uppercase()
+            }
+            Err((path, format)) => local(&written(path, format, values)),
         })
         .collect()
 }
@@ -150,6 +173,78 @@ pub fn color(template: &str, values: &Values) -> [f32; 4] {
     }
 }
 
+/// Every string of an element that may hold a binding.
+#[must_use]
+pub fn templates(element: &Element) -> Vec<&str> {
+    let mut found: Vec<&str> = [&element.visible, &element.rotate]
+        .into_iter()
+        .flatten()
+        .map(|condition| condition.trim_start_matches('!'))
+        .collect();
+    let mut paints: Vec<&Paint> = Vec::new();
+    match &element.kind {
+        Kind::Rect { fill, stroke, .. } | Kind::Circle { fill, stroke, .. } => {
+            paints.extend(fill.iter().chain(stroke));
+        }
+        Kind::Line { color, .. } | Kind::Button { color, .. } => paints.push(color),
+        Kind::Text {
+            text,
+            color,
+            font,
+            shadow,
+            ..
+        } => {
+            found.push(text);
+            found.push(font);
+            paints.push(color);
+            paints.extend(shadow);
+        }
+        Kind::Matrix {
+            text, color, off, ..
+        } => {
+            found.push(text);
+            paints.push(color);
+            paints.extend(off);
+        }
+        Kind::Image { source, .. } => found.push(source),
+        Kind::Ring {
+            value,
+            color,
+            track,
+            ..
+        }
+        | Kind::Bar {
+            value,
+            color,
+            track,
+            ..
+        } => {
+            found.push(value);
+            paints.push(color);
+            paints.extend(track);
+        }
+        Kind::Graph { color, fill, .. } => {
+            paints.push(color);
+            paints.extend(fill);
+        }
+        Kind::Spectrum { color, .. } => paints.push(color),
+        Kind::Calendar {
+            color,
+            muted,
+            accent,
+            accent_text,
+            ..
+        } => paints.extend([color, muted, accent, accent_text]),
+    }
+    for paint in paints {
+        match paint {
+            Paint::Solid(color) => found.push(color),
+            Paint::Gradient { from, to, .. } => found.extend([from.as_str(), to.as_str()]),
+        }
+    }
+    found
+}
+
 /// The paths `widget` reads, such as `cpu.usage`, so that only those are collected.
 #[must_use]
 pub fn paths(widget: &Widget) -> BTreeSet<String> {
@@ -162,83 +257,22 @@ pub fn paths(widget: &Widget) -> BTreeSet<String> {
         }
     };
     for element in &widget.elements {
-        for template in [&element.visible, &element.rotate].into_iter().flatten() {
-            scan(template.trim_start_matches('!'));
-        }
-        let mut paints: Vec<&Paint> = Vec::new();
+        templates(element).into_iter().for_each(&mut scan);
+        // What an element reads without naming it.
         match &element.kind {
-            Kind::Rect { fill, stroke, .. } | Kind::Circle { fill, stroke, .. } => {
-                paints.extend(fill.iter().chain(stroke));
-            }
-            Kind::Line { color, .. } => paints.push(color),
-            Kind::Button { action, color, .. } => {
+            Kind::Graph { source, .. } => scan(&format!("{{{source}}}")),
+            Kind::Spectrum { .. } => scan("{audio.spectrum}"),
+            Kind::Calendar { .. } => scan("{time.day}"),
+            Kind::Button { action, icon, .. } => {
                 // The buttons work only while the player is listened to.
                 if action.is_media() {
                     scan("{media.present}");
                 }
-                paints.push(color);
-            }
-            Kind::Text { text, color, .. } => {
-                scan(text);
-                paints.push(color);
-            }
-            Kind::Matrix {
-                text, color, off, ..
-            } => {
-                scan(text);
-                paints.push(color);
-                paints.extend(off);
-            }
-            Kind::Image { source, .. } => scan(source),
-            Kind::Ring {
-                value,
-                color,
-                track,
-                ..
-            }
-            | Kind::Bar {
-                value,
-                color,
-                track,
-                ..
-            } => {
-                scan(value);
-                paints.push(color);
-                paints.extend(track);
-            }
-            Kind::Graph {
-                source,
-                color,
-                fill,
-                ..
-            } => {
-                scan(&format!("{{{source}}}"));
-                paints.push(color);
-                paints.extend(fill);
-            }
-            Kind::Spectrum { color, .. } => {
-                scan("{audio.spectrum}");
-                paints.push(color);
-            }
-            Kind::Calendar {
-                color,
-                muted,
-                accent,
-                accent_text,
-                ..
-            } => {
-                scan("{time.day}");
-                paints.extend([color, muted, accent, accent_text]);
-            }
-        }
-        for paint in paints {
-            match paint {
-                Paint::Solid(color) => scan(color),
-                Paint::Gradient { from, to, .. } => {
-                    scan(from);
-                    scan(to);
+                if *icon == Icon::Toggle {
+                    scan("{media.playing}");
                 }
             }
+            _ => {}
         }
     }
     found
@@ -339,5 +373,19 @@ mod tests {
             ]
         );
         assert!(!shows_seconds(&widget));
+    }
+
+    #[test]
+    fn sizes_durations_and_capitals() {
+        assert_eq!(number(999.7 * 1024.0, "rate"), "1.0 MB/s");
+        assert_eq!(number(11.7 * 1024.0 * 1024.0 * 1024.0, "bytes"), "11.7 GB");
+        assert_eq!(number(540.0 * 1024.0 * 1024.0 * 1024.0, "bytes"), "540 GB");
+        assert_eq!(number(12.0 * 1024.0, "bytes"), "12 KB");
+        assert_eq!(number(75.0 * 3600.0, "duration"), "3d 3h");
+        assert_eq!(number(99.9, "floor"), "99");
+        let mut values = Values::default();
+        values.text("settings.city", "izmir");
+        let local = |text: &str| text.replace('i', "İ").to_uppercase();
+        assert_eq!(capitals("in {settings.city}", &values, local), "IN İZMİR");
     }
 }

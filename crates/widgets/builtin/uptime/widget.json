@@ -1,0 +1,21 @@
+{
+  "name": "Welcome",
+  "description": "A greeting, the computer's name and how long it has been on",
+  "category": "system",
+  "author": "frame-rust",
+  "size": [336, 76],
+  "settings": [
+    { "key": "accent", "type": "color", "label": "Accent", "default": "#ffffff" },
+    { "key": "background", "type": "color", "label": "Background", "default": "#121318c0" }
+  ],
+  "elements": [
+    { "type": "rect", "w": 336, "h": 76, "radius": 20, "fill": "{settings.background}", "stroke": "#ffffff14" },
+    { "type": "text", "x": 20, "y": 13, "w": 172, "h": 28, "text": "Hello, {system.user}", "size": 20, "weight": "semibold" },
+    { "type": "text", "x": 20, "y": 43, "w": 172, "h": 18, "text": "{system.computer}", "size": 12, "color": "#ffffffa6" },
+    { "type": "line", "x": 204, "y": 18, "h": 40, "color": "#ffffff1c" },
+    { "type": "text", "x": 214, "y": 15, "w": 102, "h": 16, "text": "UPTIME", "size": 10, "spacing": 2.5,
+      "weight": "semibold", "color": "#ffffffa6", "align": "right" },
+    { "type": "text", "x": 212, "y": 33, "w": 104, "h": 30, "text": "{system.uptime:duration}", "size": 21, "weight": "light",
+      "color": "{settings.accent}", "align": "right" }
+  ]
+}

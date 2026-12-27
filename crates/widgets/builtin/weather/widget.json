@@ -1,0 +1,39 @@
+{
+  "name": "Weather",
+  "description": "Temperature and sky in dot matrix, with high, low and UV",
+  "category": "weather",
+  "author": "frame-rust",
+  "size": [336, 160],
+  "settings": [
+    { "key": "city", "type": "text", "label": "City", "default": "Istanbul" },
+    { "key": "units", "type": "choice", "label": "Units", "default": "metric", "options": ["metric", "imperial"] },
+    { "key": "accent", "type": "color", "label": "Accent", "default": "#ffffff" },
+    { "key": "background", "type": "color", "label": "Background", "default": "#121318c0" }
+  ],
+  "elements": [
+    { "type": "rect", "w": 336, "h": 160, "radius": 20, "fill": "{settings.background}", "stroke": "#ffffff14" },
+
+    { "type": "text", "visible": "{weather.ready}", "x": 20, "y": 14, "w": 180, "h": 18, "text": "{weather.city}", "uppercase": true, "size": 11, "spacing": 2, "weight": "semibold" },
+    { "type": "text", "visible": "!{weather.ready}", "x": 20, "y": 14, "w": 180, "h": 18, "text": "{settings.city}", "uppercase": true, "size": 11, "spacing": 2, "weight": "semibold" },
+    { "type": "text", "visible": "!{settings.city}", "x": 20, "y": 14, "w": 180, "h": 18, "text": "NO CITY SET", "size": 11, "spacing": 2, "weight": "semibold" },
+    { "type": "text", "visible": "{weather.ready}", "x": 20, "y": 32, "w": 180, "h": 20, "text": "{weather.condition}", "size": 13, "color": "#ffffffa6" },
+    { "type": "text", "visible": "!{weather.ready}", "x": 20, "y": 32, "w": 180, "h": 20, "text": "Waiting for weather", "size": 13, "color": "#ffffffa6" },
+
+    { "type": "matrix", "visible": "{weather.ready}", "x": 20, "y": 60, "w": 184, "h": 56, "text": "{weather.temperature:0}°", "color": "#ffffff", "off": "#ffffff0d" },
+    { "type": "matrix", "visible": "!{weather.ready}", "x": 20, "y": 60, "w": 184, "h": 56, "text": "--°", "color": "#ffffff50", "off": "#ffffff0d" },
+
+    { "type": "matrix", "visible": "{weather.ready}", "x": 217, "y": 22, "w": 99, "h": 81, "text": "@{weather.icon}", "color": "{settings.accent}", "off": "#ffffff0d", "align": "right" },
+    { "type": "matrix", "visible": "!{weather.ready}", "x": 217, "y": 22, "w": 99, "h": 81, "text": "@cloudy", "color": "#ffffff38", "off": "#ffffff0d", "align": "right" },
+
+    { "type": "text", "x": 20, "y": 128, "w": 12, "h": 18, "text": "H", "size": 12, "color": "#ffffffa6" },
+    { "type": "text", "x": 33, "y": 128, "w": 36, "h": 18, "text": "{weather.high:0}°", "size": 12, "weight": "semibold" },
+    { "type": "text", "x": 74, "y": 128, "w": 12, "h": 18, "text": "L", "size": 12, "color": "#ffffffa6" },
+    { "type": "text", "x": 85, "y": 128, "w": 36, "h": 18, "text": "{weather.low:0}°", "size": 12, "weight": "semibold" },
+
+    { "type": "text", "x": 132, "y": 128, "w": 20, "h": 18, "text": "UV", "size": 12, "color": "#ffffffa6" },
+    { "type": "bar", "x": 154, "y": 135.5, "w": 40, "h": 4, "radius": 2, "value": "{weather.uv}", "max": 11, "color": "{settings.accent}", "track": "#ffffff1f" },
+    { "type": "text", "x": 200, "y": 128, "w": 24, "h": 18, "text": "{weather.uv:0}", "size": 12, "weight": "semibold" },
+
+    { "type": "text", "x": 236, "y": 128, "w": 80, "h": 18, "text": "Open-Meteo", "size": 10, "color": "#ffffff60", "align": "right" }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "name": "Stacked Clock",
+  "description": "Big hours above big minutes",
+  "category": "clock",
+  "author": "frame-rust",
+  "size": [160, 336],
+  "settings": [
+    { "key": "accent", "type": "color", "label": "Accent", "default": "#ff7a66" },
+    { "key": "hour12", "type": "toggle", "label": "12-hour clock", "default": false },
+    { "key": "background", "type": "color", "label": "Background", "default": "#121318c0" }
+  ],
+  "elements": [
+    { "type": "rect", "w": 160, "h": 336, "radius": 20, "fill": "{settings.background}", "stroke": "#ffffff14" },
+
+    { "type": "text", "x": 8, "y": 18, "w": 144, "h": 20, "text": "{time:dddd}", "uppercase": true, "size": 12, "weight": "semibold", "spacing": 2, "color": "#ffffffa6", "align": "center" },
+
+    { "type": "text", "y": 36, "w": 160, "h": 110, "text": "{time:HH}", "size": 108, "weight": "bold", "font": "Bahnschrift", "align": "center", "visible": "!{settings.hour12}" },
+    { "type": "text", "y": 36, "w": 160, "h": 110, "text": "{time:hh}", "size": 108, "weight": "bold", "font": "Bahnschrift", "align": "center", "visible": "{settings.hour12}" },
+    { "type": "text", "y": 134, "w": 160, "h": 110, "text": "{time:mm}", "size": 108, "weight": "bold", "font": "Bahnschrift", "color": "{settings.accent}", "align": "center" },
+
+    { "type": "line", "x": 64, "y": 258, "w": 32, "color": "#ffffff30", "width": 2, "round": true },
+
+    { "type": "text", "x": 8, "y": 270, "w": 144, "h": 24, "text": "{time:d MMMM}", "size": 16, "weight": "semibold", "align": "center" },
+    { "type": "text", "x": 8, "y": 294, "w": 144, "h": 18, "text": "{time:yyyy}", "size": 12, "spacing": 2, "color": "#ffffffa6", "align": "center", "visible": "!{settings.hour12}" },
+    { "type": "text", "x": 8, "y": 294, "w": 144, "h": 18, "text": "{time:tt}", "size": 12, "spacing": 2, "color": "#ffffffa6", "align": "center", "visible": "{settings.hour12}" }
+  ]
+}

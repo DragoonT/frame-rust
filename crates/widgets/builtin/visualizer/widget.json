@@ -1,0 +1,17 @@
+{
+  "name": "Spectrum",
+  "description": "Bars that move with the sound, straight on the wallpaper",
+  "category": "media",
+  "author": "frame-rust",
+  "size": [336, 160],
+  "settings": [
+    { "key": "accent", "type": "color", "label": "Top colour", "default": "#ffffff" },
+    { "key": "base", "type": "color", "label": "Bottom colour", "default": "#ff7a5c" }
+  ],
+  "elements": [
+    { "type": "rect", "w": 336, "h": 160, "fill": "#00000001" },
+    { "type": "spectrum", "x": 1, "y": 3, "w": 334, "h": 154, "bars": 32, "gap": 2, "radius": 4, "color": "#00000068" },
+    { "type": "spectrum", "x": 2, "y": 4, "w": 332, "h": 152, "bars": 32, "gap": 4, "radius": 3,
+      "color": { "from": "{settings.accent}", "to": "{settings.base}", "angle": 90 } }
+  ]
+}

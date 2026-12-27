@@ -1,0 +1,20 @@
+{
+  "name": "Editorial Clock",
+  "description": "Day, date and time in large serif type, without a card",
+  "category": "clock",
+  "author": "frame-rust",
+  "size": [512, 160],
+  "settings": [
+    { "key": "color", "type": "color", "label": "Text", "default": "#ffffff" },
+    { "key": "font", "type": "font", "label": "Font", "default": "Palatino Linotype" },
+    { "key": "shadow", "type": "color", "label": "Shadow", "default": "#000000" },
+    { "key": "hour12", "type": "toggle", "label": "12-hour clock", "default": false }
+  ],
+  "elements": [
+    { "type": "rect", "w": 512, "h": 160, "fill": "#00000001" },
+    { "type": "text", "x": 0, "y": 4, "w": 512, "h": 70, "text": "{time:dddd}", "uppercase": true, "size": 46, "spacing": 6, "font": "{settings.font}", "color": "{settings.color}", "align": "center", "shadow": "{settings.shadow}90" },
+    { "type": "text", "x": 0, "y": 76, "w": 512, "h": 24, "text": "{time:d MMMM yyyy}", "uppercase": true, "size": 16, "spacing": 6, "font": "{settings.font}", "color": "{settings.color}", "align": "center", "shadow": "{settings.shadow}90" },
+    { "type": "text", "x": 0, "y": 116, "w": 512, "h": 36, "text": "{time:HH:mm}", "size": 26, "spacing": 4, "font": "{settings.font}", "color": "{settings.color}", "align": "center", "visible": "!{settings.hour12}", "shadow": "{settings.shadow}90" },
+    { "type": "text", "x": 0, "y": 116, "w": 512, "h": 36, "text": "{time:h:mm tt}", "size": 26, "spacing": 4, "font": "{settings.font}", "color": "{settings.color}", "align": "center", "visible": "{settings.hour12}", "shadow": "{settings.shadow}90" }
+  ]
+}

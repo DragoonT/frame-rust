@@ -1,0 +1,37 @@
+{
+  "name": "Mini Player",
+  "description": "A slim bar with the cover, the song and its controls",
+  "category": "media",
+  "author": "frame-rust",
+  "size": [336, 76],
+  "settings": [
+    { "key": "accent", "type": "color", "label": "Accent", "default": "#ff7a5c" },
+    { "key": "background", "type": "color", "label": "Background", "default": "#121318c0" }
+  ],
+  "elements": [
+    { "type": "rect", "w": 336, "h": 76, "radius": 20, "fill": "{settings.background}", "stroke": "#ffffff14" },
+
+    { "type": "rect", "x": 12, "y": 12, "w": 52, "h": 52, "radius": 10, "fill": "#ffffff12" },
+    { "type": "text", "x": 12, "y": 12, "w": 52, "h": 52, "text": "\uE8D6", "font": "Segoe MDL2 Assets", "size": 20, "color": "#ffffff60", "align": "center" },
+    { "type": "image", "x": 12, "y": 12, "w": 52, "h": 52, "source": "{media.cover}", "radius": 10 },
+
+    { "type": "text", "visible": "{media.present}", "x": 76, "y": 14, "w": 146, "h": 22, "text": "{media.title}", "size": 14, "weight": "semibold" },
+    { "type": "text", "visible": "{media.present}", "x": 76, "y": 34, "w": 146, "h": 18, "text": "{media.artist}", "size": 12, "color": "#ffffffa6" },
+    { "type": "text", "visible": "!{media.present}", "x": 76, "y": 14, "w": 146, "h": 22, "text": "Nothing playing", "size": 14, "weight": "semibold", "color": "#ffffffc0" },
+    { "type": "text", "visible": "!{media.present}", "x": 76, "y": 34, "w": 146, "h": 18, "text": "Start a song", "size": 12, "color": "#ffffffa6" },
+
+    { "type": "rect", "x": 76, "y": 59, "w": 146, "h": 3, "radius": 1.5, "fill": "#ffffff1f" },
+    { "type": "bar", "visible": "{media.playing}", "x": 76, "y": 59, "w": 146, "h": 3, "radius": 1.5, "value": "{media.progress}", "color": "{settings.accent}" },
+    { "type": "bar", "visible": "!{media.playing}", "x": 76, "y": 59, "w": 146, "h": 3, "radius": 1.5, "value": "{media.progress}", "color": "#ffffff70" },
+
+    { "type": "circle", "visible": "!{media.present}", "x": 260, "y": 20, "w": 36, "h": 36, "fill": "#ffffff14" },
+    { "type": "button", "visible": "!{media.present}", "x": 228, "y": 22, "w": 32, "h": 32, "action": "media.previous", "icon": "previous", "color": "#ffffff48" },
+    { "type": "button", "visible": "!{media.present}", "x": 260, "y": 20, "w": 36, "h": 36, "action": "media.toggle", "icon": "play", "color": "#ffffff60" },
+    { "type": "button", "visible": "!{media.present}", "x": 296, "y": 22, "w": 32, "h": 32, "action": "media.next", "icon": "next", "color": "#ffffff48" },
+
+    { "type": "circle", "visible": "{media.present}", "x": 260, "y": 20, "w": 36, "h": 36, "fill": "{settings.accent}" },
+    { "type": "button", "visible": "{media.present}", "x": 228, "y": 22, "w": 32, "h": 32, "action": "media.previous", "icon": "previous" },
+    { "type": "button", "visible": "{media.present}", "x": 260, "y": 20, "w": 36, "h": 36, "action": "media.toggle", "icon": "toggle", "color": "#121318" },
+    { "type": "button", "visible": "{media.present}", "x": 296, "y": 22, "w": 32, "h": 32, "action": "media.next", "icon": "next" }
+  ]
+}

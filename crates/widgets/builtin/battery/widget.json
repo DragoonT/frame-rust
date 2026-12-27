@@ -1,0 +1,37 @@
+{
+  "name": "Battery",
+  "description": "Battery level and power state",
+  "category": "system",
+  "author": "frame-rust",
+  "size": [160, 76],
+  "settings": [
+    { "key": "accent", "type": "color", "label": "Accent", "default": "#ffffff" },
+    { "key": "background", "type": "color", "label": "Background", "default": "#121318c0" }
+  ],
+  "elements": [
+    { "type": "rect", "w": 160, "h": 76, "radius": 20, "fill": "{settings.background}", "stroke": "#ffffff14" },
+
+    { "type": "text", "x": 16, "y": 9, "w": 80, "h": 38, "text": "{battery.level:0}%", "size": 28, "weight": "light",
+      "visible": "{battery.present}" },
+    { "type": "text", "x": 16, "y": 11, "w": 82, "h": 36, "text": "No battery", "size": 15, "weight": "semibold",
+      "visible": "!{battery.present}" },
+
+    { "type": "circle", "x": 16, "y": 52, "w": 6, "h": 6, "fill": "#6ee7a0", "visible": "{battery.charging}" },
+    { "type": "text", "x": 27, "y": 46, "w": 72, "h": 18, "text": "Plugged in", "size": 11, "color": "#ffffffa6",
+      "visible": "{battery.charging}" },
+    { "type": "text", "x": 16, "y": 46, "w": 82, "h": 18, "text": "On battery", "size": 11, "color": "#ffffffa6",
+      "visible": "!{battery.charging}" },
+
+    { "type": "rect", "x": 100, "y": 27, "w": 40, "h": 22, "radius": 6, "stroke": "#ffffff73", "stroke_width": 1.5,
+      "visible": "{battery.present}" },
+    { "type": "rect", "x": 142, "y": 34, "w": 3, "h": 8, "radius": 1.5, "fill": "#ffffff73", "visible": "{battery.present}" },
+    { "type": "bar", "x": 103.5, "y": 30.5, "w": 33, "h": 15, "value": "{battery.level}", "color": "{settings.accent}", "radius": 3,
+      "visible": "{battery.present}" },
+
+    { "type": "rect", "x": 100, "y": 27, "w": 40, "h": 22, "radius": 6, "stroke": "#ffffff38", "stroke_width": 1.5,
+      "visible": "!{battery.present}" },
+    { "type": "rect", "x": 142, "y": 34, "w": 3, "h": 8, "radius": 1.5, "fill": "#ffffff38", "visible": "!{battery.present}" },
+    { "type": "line", "x": 111, "y": 46, "w": 18, "h": -16, "color": "#ffffff73", "width": 1.5, "round": true,
+      "visible": "!{battery.present}" }
+  ]
+}

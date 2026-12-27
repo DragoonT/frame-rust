@@ -10,7 +10,7 @@ use frame_audio::{
 use windows::Win32::Foundation::FILETIME;
 use windows::Win32::Globalization::{
     GetLocaleInfoEx, LOCALE_S1159, LOCALE_S2359, LOCALE_SABBREVDAYNAME1, LOCALE_SABBREVMONTHNAME1,
-    LOCALE_SDAYNAME1, LOCALE_SMONTHNAME1, LOCALE_SNAME,
+    LOCALE_SDAYNAME1, LOCALE_SMONTHNAME1, LOCALE_SNAME, LOCALE_SSHORTESTDAYNAME1,
 };
 use windows::Win32::NetworkManagement::IpHelper::{
     FreeMibTable, GetIfTable2, IF_TYPE_SOFTWARE_LOOPBACK, MIB_IF_TABLE2,
@@ -63,6 +63,9 @@ pub fn names() -> Names {
     }
     for (i, slot) in names.short_days.iter_mut().enumerate() {
         fill(slot, LOCALE_SABBREVDAYNAME1 + i as u32);
+    }
+    for (i, slot) in names.shortest_days.iter_mut().enumerate() {
+        fill(slot, LOCALE_SSHORTESTDAYNAME1 + i as u32);
     }
     fill(&mut names.am, LOCALE_S1159);
     fill(&mut names.pm, LOCALE_S2359);

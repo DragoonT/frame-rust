@@ -1,0 +1,18 @@
+{
+  "name": "Date Badge",
+  "description": "Today's weekday, day and month",
+  "category": "calendar",
+  "author": "frame-rust",
+  "size": [160, 160],
+  "settings": [
+    { "key": "accent", "type": "color", "label": "Accent", "default": "#ff7a66" },
+    { "key": "background", "type": "color", "label": "Background", "default": "#121318c0" }
+  ],
+  "elements": [
+    { "type": "rect", "w": 160, "h": 160, "radius": 20, "fill": "{settings.background}", "stroke": "#ffffff14" },
+
+    { "type": "text", "x": 8, "y": 18, "w": 144, "h": 20, "text": "{time:dddd}", "uppercase": true, "size": 13, "weight": "semibold", "spacing": 2, "color": "{settings.accent}", "align": "center" },
+    { "type": "text", "y": 31, "w": 160, "h": 98, "text": "{time:d}", "size": 76, "weight": "light", "align": "center" },
+    { "type": "text", "x": 8, "y": 122, "w": 144, "h": 22, "text": "{time:MMMM}", "size": 15, "color": "#ffffffb0", "align": "center" }
+  ]
+}

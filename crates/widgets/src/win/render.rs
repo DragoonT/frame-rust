@@ -454,26 +454,44 @@ impl Renderer {
                 spacing,
                 uppercase: upper,
                 wrap,
+                shadow,
             } => {
-                let mut content = bind::text(text, values);
-                if *upper {
-                    content = uppercase(&content);
-                }
+                let content = if *upper {
+                    bind::capitals(text, values, uppercase)
+                } else {
+                    bind::text(text, values)
+                };
                 let brush = self.brush(color, area, values, opacity)?;
                 let font = bind::text(font, values);
                 let layout = self.layout(
                     &content, &font, *size, *weight, w, h, *align, *valign, *wrap,
                 )?;
                 if *spacing != 0.0 {
+                    // Between the letters only: after the last one it would push centred and
+                    // right-aligned text off its place.
+                    let last = content.chars().next_back().map_or(0, char::len_utf16);
                     let range = DWRITE_TEXT_RANGE {
                         startPosition: 0,
-                        length: content.encode_utf16().count() as u32,
+                        length: (content.encode_utf16().count() - last) as u32,
                     };
                     // SAFETY: spacing the layout just made over its whole text.
                     unsafe {
                         layout
                             .cast::<IDWriteTextLayout1>()?
                             .SetCharacterSpacing(0.0, *spacing, 0.0, range)?;
+                    }
+                }
+                if let Some(shadow) = shadow {
+                    let shade = self.brush(shadow, area, values, opacity)?;
+                    let drop = (*size / 20.0).clamp(1.0, 3.0);
+                    // SAFETY: drawing on the bound target.
+                    unsafe {
+                        self.target.DrawTextLayout(
+                            point(x + drop * 0.5, y + drop),
+                            &layout,
+                            &shade,
+                            D2D1_DRAW_TEXT_OPTIONS_CLIP,
+                        );
                     }
                 }
                 // SAFETY: drawing on the bound target.
@@ -598,6 +616,7 @@ impl Renderer {
             Kind::Graph {
                 source,
                 max,
+                floor,
                 color,
                 fill,
                 width,
@@ -609,7 +628,7 @@ impl Renderer {
                     return Ok(());
                 }
                 let top = max
-                    .unwrap_or_else(|| history.iter().copied().fold(0.0, f32::max))
+                    .unwrap_or_else(|| history.iter().copied().fold(*floor, f32::max))
                     .max(1.0);
                 // A short history starts at the right and grows leftwards.
                 let step = w / (crate::value::HISTORY - 1) as f32;
@@ -965,11 +984,8 @@ impl Renderer {
         };
         for c in 0..7u32 {
             let weekday = (c + 7 - shift) % 7;
-            let name: String = values.names.short_days[weekday as usize]
-                .chars()
-                .take(2)
-                .collect();
-            cell(&uppercase(&name), c, 0, Weight::Semibold, &brushes[1])?;
+            let name = &values.names.shortest_days[weekday as usize];
+            cell(&uppercase(name), c, 0, Weight::Semibold, &brushes[1])?;
         }
         let today = (state.month_offset == 0).then_some(u32::from(values.clock.day));
         for day in 1..=days {

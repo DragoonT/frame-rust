@@ -1,0 +1,24 @@
+{
+  "name": "Processor",
+  "description": "Processor load with its history graph",
+  "category": "system",
+  "author": "frame-rust",
+  "size": [336, 160],
+  "settings": [
+    { "key": "accent", "type": "color", "label": "Accent", "default": "#ffffff" },
+    { "key": "background", "type": "color", "label": "Background", "default": "#121318c0" }
+  ],
+  "elements": [
+    { "type": "rect", "w": 336, "h": 160, "radius": 20, "fill": "{settings.background}", "stroke": "#ffffff14" },
+    { "type": "text", "x": 20, "y": 16, "w": 180, "h": 16, "text": "PROCESSOR", "size": 10, "spacing": 2.5,
+      "weight": "semibold", "color": "#ffffffa6" },
+    { "type": "text", "x": 20, "y": 34, "w": 180, "h": 18, "text": "Recent load", "size": 12, "color": "#ffffffa6" },
+    { "type": "text", "x": 196, "y": 10, "w": 120, "h": 48, "text": "{cpu.usage:0}%", "size": 36, "weight": "light", "align": "right" },
+
+    { "type": "line", "x": 20, "y": 66.5, "w": 296, "color": "#ffffff1a", "dash": [2, 4] },
+    { "type": "line", "x": 20, "y": 104.5, "w": 296, "color": "#ffffff1a", "dash": [2, 4] },
+    { "type": "line", "x": 20, "y": 143.5, "w": 296, "color": "#ffffff24" },
+    { "type": "graph", "x": 20, "y": 66, "w": 296, "h": 78, "source": "cpu.usage", "max": 100, "color": "{settings.accent}",
+      "fill": { "from": "{settings.accent}48", "to": "{settings.accent}00", "angle": 90 }, "width": 2 }
+  ]
+}

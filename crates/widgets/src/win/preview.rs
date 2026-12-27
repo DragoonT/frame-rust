@@ -91,6 +91,9 @@ fn quiet(values: &mut Values) {
     values.cover = None;
     values.spectrum = vec![0.0; 64];
     values.flag("battery.present", false);
+    // A desktop PC: no battery, and on mains power.
+    values.flag("battery.charging", true);
+    values.number("battery.level", 0.0);
     values.forget("weather.");
 }
 

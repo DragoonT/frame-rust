@@ -1,0 +1,26 @@
+{
+  "name": "Dot Matrix Clock",
+  "description": "The time on a dot display, with the date and optional seconds",
+  "category": "clock",
+  "author": "frame-rust",
+  "size": [336, 160],
+  "settings": [
+    { "key": "color", "type": "color", "label": "Dots", "default": "#ffffff" },
+    { "key": "accent", "type": "color", "label": "Accent", "default": "#ff7a66" },
+    { "key": "seconds", "type": "toggle", "label": "Seconds", "default": true },
+    { "key": "hour12", "type": "toggle", "label": "12-hour clock", "default": false },
+    { "key": "background", "type": "color", "label": "Background", "default": "#121318c0" }
+  ],
+  "elements": [
+    { "type": "rect", "w": 336, "h": 160, "radius": 20, "fill": "{settings.background}", "stroke": "#ffffff14" },
+
+    { "type": "matrix", "x": 24, "y": 24, "w": 288, "h": 70, "text": "{time:HH:mm}", "color": "{settings.color}", "off": "#ffffff12", "align": "center", "visible": "!{settings.hour12}" },
+    { "type": "matrix", "x": 24, "y": 24, "w": 288, "h": 70, "text": "{time:hh:mm}", "color": "{settings.color}", "off": "#ffffff12", "align": "center", "visible": "{settings.hour12}" },
+
+    { "type": "line", "x": 27, "y": 112, "w": 282, "color": "#ffffff30", "width": 2, "dash": [0, 6] },
+
+    { "type": "text", "x": 24, "y": 122, "w": 200, "h": 24, "text": "{time:dddd, d MMMM}", "size": 14, "font": "Bahnschrift", "color": "#ffffffb0" },
+    { "type": "text", "x": 228, "y": 122, "w": 40, "h": 24, "text": "{time:tt}", "size": 12, "font": "Bahnschrift", "color": "#ffffffa6", "align": "right", "visible": "{settings.hour12}" },
+    { "type": "matrix", "x": 276, "y": 123.5, "w": 36, "h": 21, "text": "{time:ss}", "color": "{settings.accent}", "off": "#ffffff12", "align": "right", "visible": "{settings.seconds}" }
+  ]
+}

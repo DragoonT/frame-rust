@@ -639,19 +639,7 @@ impl Host {
     fn share(&self, i: usize, screens: &[MonitorArea]) {
         let widget = &self.widgets[i];
         let here = window_area(widget.window);
-        let buttons = widget
-            .entry
-            .widget
-            .elements
-            .iter()
-            .filter(|e| matches!(e.kind, Kind::Button { .. }))
-            .map(|e| Area {
-                left: (e.x * widget.scale) as i32,
-                top: (e.y * widget.scale) as i32,
-                right: ((e.x + e.w) * widget.scale).ceil() as i32,
-                bottom: ((e.y + e.h) * widget.scale).ceil() as i32,
-            })
-            .collect();
+        let buttons = buttons(widget, &self.values_for(widget));
         let others = self
             .widgets
             .iter()
@@ -748,6 +736,13 @@ impl Host {
             }
             return false;
         }
+        // Which buttons are there can change with what is drawn.
+        let shown = buttons(widget, values);
+        SHARED.with_borrow_mut(|shared| {
+            if let Some(entry) = shared.get_mut(&key(widget.window)) {
+                entry.buttons = shown;
+            }
+        });
         let blend = BLENDFUNCTION {
             BlendOp: AC_SRC_OVER as u8,
             BlendFlags: 0,
@@ -859,6 +854,7 @@ impl Host {
     /// The button of widget `i` under a point of its window.
     fn button_at(&self, i: usize, x: i32, y: i32) -> Option<(usize, Action)> {
         let widget = &self.widgets[i];
+        let values = self.values_for(widget);
         let (x, y) = (x as f32 / widget.scale, y as f32 / widget.scale);
         widget
             .entry
@@ -869,7 +865,11 @@ impl Host {
             .rev()
             .find_map(|(index, e)| match e.kind {
                 Kind::Button { action, .. }
-                    if x >= e.x && x < e.x + e.w && y >= e.y && y < e.y + e.h =>
+                    if x >= e.x
+                        && x < e.x + e.w
+                        && y >= e.y
+                        && y < e.y + e.h
+                        && e.visible.as_ref().is_none_or(|c| bind::holds(c, &values)) =>
                 {
                     Some((index, action))
                 }
@@ -998,19 +998,28 @@ fn signature(widget: &Widget, values: &Values) -> u64 {
     widget.state.month_offset.hash(&mut hash);
     widget.state.hovered.hash(&mut hash);
     widget.scale.to_bits().hash(&mut hash);
-    for path in &widget.paths {
-        if path == "time" {
+    for element in &widget.entry.widget.elements {
+        // What is hidden changes nothing until it shows.
+        let shown = element
+            .visible
+            .as_ref()
+            .is_none_or(|condition| bind::holds(condition, values));
+        shown.hash(&mut hash);
+        if !shown {
             continue;
         }
-        match values.get(path) {
-            Some(crate::value::Value::Number(n)) => (n * 100.0).round().to_bits().hash(&mut hash),
-            other => format!("{other:?}").hash(&mut hash),
+        for template in bind::templates(element) {
+            if template.contains('{') {
+                bind::text(template, values).hash(&mut hash);
+            }
         }
-    }
-    for element in &widget.entry.widget.elements {
+        // What is drawn from numbers, finer than they are written.
         match &element.kind {
-            Kind::Text { text, .. } | Kind::Matrix { text, .. } if text.contains("{time") => {
-                bind::text(text, values).hash(&mut hash);
+            Kind::Ring { value, .. } | Kind::Bar { value, .. } => {
+                (bind::value(value, values) * 100.0)
+                    .round()
+                    .to_bits()
+                    .hash(&mut hash);
             }
             Kind::Graph { source, .. } => {
                 if let Some(history) = values.history(source) {
@@ -1033,12 +1042,39 @@ fn signature(widget: &Widget, values: &Values) -> u64 {
                     .hash(&mut hash);
             }
             Kind::Calendar { .. } => {
-                (values.clock.year, values.clock.month, values.clock.day).hash(&mut hash)
+                (values.clock.year, values.clock.month, values.clock.day).hash(&mut hash);
+            }
+            Kind::Button { .. } => {
+                bind::holds("{media.playing}", values).hash(&mut hash);
             }
             _ => {}
         }
+        if let Some(rotate) = &element.rotate {
+            (bind::value(rotate, values) * 100.0)
+                .round()
+                .to_bits()
+                .hash(&mut hash);
+        }
     }
     hash.finish()
+}
+
+/// The buttons that are shown, in the window's pixels.
+fn buttons(widget: &Widget, values: &Values) -> Vec<Area> {
+    widget
+        .entry
+        .widget
+        .elements
+        .iter()
+        .filter(|e| matches!(e.kind, Kind::Button { .. }))
+        .filter(|e| e.visible.as_ref().is_none_or(|c| bind::holds(c, values)))
+        .map(|e| Area {
+            left: (e.x * widget.scale) as i32,
+            top: (e.y * widget.scale) as i32,
+            right: ((e.x + e.w) * widget.scale).ceil() as i32,
+            bottom: ((e.y + e.h) * widget.scale).ceil() as i32,
+        })
+        .collect()
 }
 
 fn destroy(window: HWND) {

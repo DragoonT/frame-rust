@@ -488,3 +488,16 @@ Needs two displays of the same aspect ratio.
 - [ ] Ctrl+click and Shift+click pick several wallpapers; the right-click menu adds them to a folder and a playlist, and Escape unpicks.
 - [ ] Playlists: "Change when frame-rust starts" on, quit and start: another wallpaper shows, and nothing changes after "Stop".
 - [ ] Settings, Hotkeys: add shortcuts for two playlists on one display and "next" on all; each works with the app in the tray, `Ctrl+C` is refused.
+
+## Widgets (Windows)
+- [ ] Widgets tab: the gallery shows pictures; Add puts a widget on the right edge of the desktop.
+- [ ] Drag: it moves, snaps to edges and other widgets, and stays there after the app restarts.
+- [ ] Right click: lock, keep on top, size, remove, open frame-rust.
+- [ ] Win+D leaves widgets on screen; a full screen video or game hides them; they return after.
+- [ ] Music widgets follow the player; the buttons skip and pause.
+- [ ] Weather: a typed city shows within a few seconds; a wrong name keeps the dashes.
+- [ ] Calendar: the arrows change the month, the dot returns to today.
+- [ ] A setting changed in the tab shows on the desktop within a second.
+- [ ] A copy of a built-in folder edited by hand in the widgets folder updates on save.
+- [ ] Removing the last widget ends `frame-tools widgets`; quitting the app ends it too.
+

@@ -89,13 +89,32 @@ pub struct Element {
     #[serde(default = "full")]
     pub opacity: f32,
     /// Degrees clockwise about `pivot`; a number or a binding.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "text_or_number"
+    )]
     pub rotate: Option<String>,
     /// Point the element turns about, in widget units. Its centre when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pivot: Option<[f32; 2]>,
     #[serde(flatten)]
     pub kind: Kind,
+}
+
+fn text_or_number<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Option<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Written {
+        Text(String),
+        Number(f64),
+    }
+    Ok(
+        Option::<Written>::deserialize(from)?.map(|written| match written {
+            Written::Text(text) => text,
+            Written::Number(number) => number.to_string(),
+        }),
+    )
 }
 
 fn full() -> f32 {
@@ -253,6 +272,9 @@ pub enum Kind {
         /// Break long text into lines; else it ends in an ellipsis.
         #[serde(default)]
         wrap: bool,
+        /// Drawn once behind the letters, a little lower, to stand off bright wallpapers.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        shadow: Option<Paint>,
     },
     /// Text drawn as a dot matrix, 5x7 dots a character, fitted into the box.
     Matrix {
@@ -313,6 +335,9 @@ pub enum Kind {
         /// The value at the top; the largest of the history when absent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         max: Option<f32>,
+        /// Without `max`, the top is never below this, so that noise does not fill the graph.
+        #[serde(default)]
+        floor: f32,
         #[serde(default = "white")]
         color: Paint,
         #[serde(default, skip_serializing_if = "Option::is_none")]
