@@ -12,6 +12,7 @@ use crate::value::{Clock, HISTORY, Picture, Values};
 #[must_use]
 pub fn sample_values() -> Values {
     let mut values = Values::default();
+    values.names = super::sources::names();
     values.clock = Clock {
         year: 2026,
         month: 12,

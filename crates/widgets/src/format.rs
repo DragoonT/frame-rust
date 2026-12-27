@@ -182,6 +182,16 @@ pub enum Action {
     CalendarNext,
 }
 
+impl Action {
+    #[must_use]
+    pub const fn is_media(self) -> bool {
+        matches!(
+            self,
+            Self::MediaPrevious | Self::MediaToggle | Self::MediaNext
+        )
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum Kind {

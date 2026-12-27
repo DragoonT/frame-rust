@@ -1179,6 +1179,7 @@ name = "frame-widgets"
 version = "3.5.0"
 dependencies = [
  "frame-audio",
+ "frame-desktop-host",
  "image",
  "serde",
  "serde_json",

@@ -151,6 +151,8 @@ fn main() -> ExitCode {
         "render-scene" => phase4b::cmd_render_scene(&args[1..]),
         "compare" => phase4b::cmd_compare(&args[1..]),
         #[cfg(windows)]
+        "widgets" => widgets::cmd_widgets(&args[1..]),
+        #[cfg(windows)]
         "render-widget" => widgets::cmd_render_widget(&args[1..]),
         #[cfg(any(windows, target_os = "linux"))]
         "run-scene" => phase4b::cmd_run_scene(&args[1..]),

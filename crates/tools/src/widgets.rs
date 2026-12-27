@@ -1,11 +1,40 @@
-//! `render-widget`: a widget drawn to a PNG with sample data, for authoring and checking.
+//! `widgets`: the widgets on the desktop. `render-widget`: a widget drawn to a PNG with sample
+//! data, for authoring and checking.
 
 use std::path::{Path, PathBuf};
 
-use frame_widgets::config::Instance;
+use frame_scene::config::AppSettings;
+use frame_widgets::config::{Instance, Paths};
 use frame_widgets::library::Library;
-use frame_widgets::win::preview;
 use frame_widgets::win::render::Renderer;
+use frame_widgets::win::{host, preview, sources};
+
+/// `widgets [--data <dir>] [--language <code>] [--seconds N]`: shows the widgets listed in
+/// `widgets.json` until there are none, or the process is ended.
+pub(crate) fn cmd_widgets(args: &[String]) -> Result<(), String> {
+    let (mut data, mut language, mut max_seconds) = (None, None, None);
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        let mut value = || rest.next().ok_or_else(|| format!("{arg} needs a value"));
+        match arg.as_str() {
+            "--data" => data = Some(PathBuf::from(value()?)),
+            "--language" => language = Some(value()?.clone()),
+            "--seconds" => {
+                max_seconds = Some(value()?.parse().map_err(|_| "--seconds needs a number")?);
+            }
+            other => return Err(format!("unknown option `{other}`")),
+        }
+    }
+    let data = data.unwrap_or_else(|| {
+        let settings = AppSettings::default_path();
+        settings.parent().map(Path::to_path_buf).unwrap_or_default()
+    });
+    host::run(host::Options {
+        paths: Paths::in_data_folder(&data),
+        language: language.unwrap_or_else(sources::user_language),
+        max_seconds,
+    })
+}
 
 /// `render-widget <id>... --out <png> [--scale N] [--folder <dir>]`: draws one widget, or several
 /// side by side on a wallpaper-like background.

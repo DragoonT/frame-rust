@@ -170,7 +170,14 @@ pub fn paths(widget: &Widget) -> BTreeSet<String> {
             Kind::Rect { fill, stroke, .. } | Kind::Circle { fill, stroke, .. } => {
                 paints.extend(fill.iter().chain(stroke));
             }
-            Kind::Line { color, .. } | Kind::Button { color, .. } => paints.push(color),
+            Kind::Line { color, .. } => paints.push(color),
+            Kind::Button { action, color, .. } => {
+                // The buttons work only while the player is listened to.
+                if action.is_media() {
+                    scan("{media.present}");
+                }
+                paints.push(color);
+            }
             Kind::Text { text, color, .. } => {
                 scan(text);
                 paints.push(color);
