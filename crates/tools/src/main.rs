@@ -27,6 +27,8 @@ mod still_picture;
 #[cfg(any(windows, target_os = "linux"))]
 mod stream;
 mod transition;
+#[cfg(windows)]
+mod widgets;
 
 #[cfg(any(windows, target_os = "linux"))]
 use std::collections::HashMap;
@@ -148,6 +150,8 @@ fn main() -> ExitCode {
         "shader-audit" => phase4a::cmd_shader_audit(&args[1..]),
         "render-scene" => phase4b::cmd_render_scene(&args[1..]),
         "compare" => phase4b::cmd_compare(&args[1..]),
+        #[cfg(windows)]
+        "render-widget" => widgets::cmd_render_widget(&args[1..]),
         #[cfg(any(windows, target_os = "linux"))]
         "run-scene" => phase4b::cmd_run_scene(&args[1..]),
         "render-live2d" => live2d::cmd_render_live2d(&args[1..]),

@@ -1,0 +1,33 @@
+{
+  "name": "Telemetry",
+  "description": "Processor, memory and graphics load as three gauges",
+  "category": "system",
+  "author": "frame-rust",
+  "size": [330, 138],
+  "settings": [
+    { "key": "accent", "type": "color", "label": "Gauges", "default": "#ffffff" },
+    { "key": "background", "type": "color", "label": "Background", "default": "#121318a8" }
+  ],
+  "elements": [
+    { "type": "rect", "w": 330, "h": 138, "radius": 20, "fill": "{settings.background}", "stroke": "#ffffff14" },
+    { "type": "text", "x": 18, "y": 10, "w": 200, "h": 18, "text": "TELEMETRY", "size": 10, "spacing": 4,
+      "weight": "semibold", "color": "#ffffff80" },
+    { "type": "circle", "x": 270, "y": 16, "w": 6, "h": 6, "fill": "#ffffff" },
+    { "type": "text", "x": 280, "y": 10, "w": 40, "h": 18, "text": "LIVE", "size": 10, "weight": "semibold", "color": "#ffffff80" },
+    { "type": "line", "x": 18, "y": 32, "w": 294, "color": "#ffffff1c" },
+
+    { "type": "ring", "x": 30, "y": 44, "w": 62, "h": 62, "value": "{cpu.usage}", "color": "{settings.accent}", "track": "#ffffff1a", "thickness": 5, "start": -135, "sweep": 270 },
+    { "type": "text", "x": 30, "y": 44, "w": 62, "h": 62, "text": "{cpu.usage:0}%", "size": 14, "weight": "semibold", "align": "center" },
+    { "type": "text", "x": 30, "y": 108, "w": 62, "h": 18, "text": "CPU", "size": 10, "spacing": 1, "color": "#ffffff80", "align": "center" },
+    { "type": "line", "x": 112, "y": 46, "h": 68, "color": "#ffffff14" },
+
+    { "type": "ring", "x": 134, "y": 44, "w": 62, "h": 62, "value": "{memory.usage}", "color": "{settings.accent}", "track": "#ffffff1a", "thickness": 5, "start": -135, "sweep": 270 },
+    { "type": "text", "x": 134, "y": 44, "w": 62, "h": 62, "text": "{memory.usage:0}%", "size": 14, "weight": "semibold", "align": "center" },
+    { "type": "text", "x": 134, "y": 108, "w": 62, "h": 18, "text": "RAM", "size": 10, "spacing": 1, "color": "#ffffff80", "align": "center" },
+    { "type": "line", "x": 218, "y": 46, "h": 68, "color": "#ffffff14" },
+
+    { "type": "ring", "x": 238, "y": 44, "w": 62, "h": 62, "value": "{gpu.usage}", "color": "{settings.accent}", "track": "#ffffff1a", "thickness": 5, "start": -135, "sweep": 270 },
+    { "type": "text", "x": 238, "y": 44, "w": 62, "h": 62, "text": "{gpu.usage:0}%", "size": 14, "weight": "semibold", "align": "center" },
+    { "type": "text", "x": 238, "y": 108, "w": 62, "h": 18, "text": "GPU", "size": 10, "spacing": 1, "color": "#ffffff80", "align": "center" }
+  ]
+}

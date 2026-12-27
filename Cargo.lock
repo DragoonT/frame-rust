@@ -1111,6 +1111,7 @@ dependencies = [
  "frame-scene",
  "frame-video",
  "frame-web",
+ "frame-widgets",
  "image",
  "rustix",
  "serde_json",
@@ -1171,6 +1172,20 @@ dependencies = [
  "webview2-com",
  "windows 0.62.2",
  "wry",
+]
+
+[[package]]
+name = "frame-widgets"
+version = "3.5.0"
+dependencies = [
+ "frame-audio",
+ "image",
+ "serde",
+ "serde_json",
+ "tracing",
+ "windows 0.101.0",
+ "windows-core 0.101.0",
+ "windows-numerics 0.101.0",
 ]
 
 [[package]]

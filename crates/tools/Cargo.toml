@@ -13,6 +13,8 @@ frame-audio = { path = "../audio" }
 frame-pkg = { path = "../pkg" }
 frame-render = { path = "../render" }
 frame-scene = { path = "../scene" }
+frame-widgets = { version = "3.5.0", path = "../widgets" }
+image = { version = "0.25.10", default-features = false, features = ["webp", "png"] }
 
 [target.'cfg(any(windows, target_os = "linux"))'.dependencies]
 frame-desktop-host = { path = "../desktop-host" }

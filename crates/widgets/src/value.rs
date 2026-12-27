@@ -1,0 +1,284 @@
+//! What the sources give, and how it is written out.
+
+use std::collections::{BTreeMap, VecDeque};
+use std::sync::Arc;
+
+/// Points a graph keeps.
+pub const HISTORY: usize = 90;
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Value {
+    Number(f64),
+    Text(String),
+    Bool(bool),
+}
+
+/// A decoded picture, straight RGBA.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Picture {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+/// The local date and time.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Clock {
+    pub year: u16,
+    /// 1 to 12.
+    pub month: u8,
+    /// 1 to 31.
+    pub day: u8,
+    /// 0 is Monday.
+    pub weekday: u8,
+    pub hour: u8,
+    pub minute: u8,
+    pub second: u8,
+}
+
+/// Month and day names of the user's language.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Names {
+    pub months: [String; 12],
+    pub short_months: [String; 12],
+    /// Monday first.
+    pub days: [String; 7],
+    pub short_days: [String; 7],
+    pub am: String,
+    pub pm: String,
+}
+
+impl Default for Names {
+    fn default() -> Self {
+        let words = |list: &str| -> Vec<String> { list.split(' ').map(str::to_string).collect() };
+        let twelve = |list| -> [String; 12] { words(list).try_into().unwrap_or_default() };
+        let seven = |list| -> [String; 7] { words(list).try_into().unwrap_or_default() };
+        Self {
+            months: twelve(
+                "January February March April May June July August September October November December",
+            ),
+            short_months: twelve("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec"),
+            days: seven("Monday Tuesday Wednesday Thursday Friday Saturday Sunday"),
+            short_days: seven("Mon Tue Wed Thu Fri Sat Sun"),
+            am: "AM".into(),
+            pm: "PM".into(),
+        }
+    }
+}
+
+/// Days of the month `month` (1 to 12) of `year`.
+#[must_use]
+pub fn days_in_month(year: i32, month: u32) -> u32 {
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    match month {
+        4 | 6 | 9 | 11 => 30,
+        2 => 28 + u32::from(leap),
+        _ => 31,
+    }
+}
+
+/// The weekday of a date, 0 for Monday.
+#[must_use]
+pub fn weekday_of(year: i32, month: u32, day: u32) -> u32 {
+    // Sakamoto's method, shifted so that Monday is first.
+    const SHIFT: [i32; 12] = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
+    let year = if month < 3 { year - 1 } else { year };
+    let sunday_first = (year + year / 4 - year / 100
+        + year / 400
+        + SHIFT[(month.clamp(1, 12) - 1) as usize]
+        + day as i32)
+        .rem_euclid(7);
+    (sunday_first as u32 + 6) % 7
+}
+
+impl Clock {
+    /// Writes the time in `pattern`: `HH H hh h mm ss tt dddd ddd dd d MMMM MMM MM M yyyy yy`,
+    /// other characters as they are and text in `'quotes'` untouched.
+    #[must_use]
+    pub fn format(&self, pattern: &str, names: &Names) -> String {
+        let mut out = String::new();
+        let mut rest = pattern;
+        let hour12 = (self.hour + 11) % 12 + 1;
+        let month = usize::from(self.month.clamp(1, 12) - 1);
+        let weekday = usize::from(self.weekday.min(6));
+        while let Some(first) = rest.chars().next() {
+            if first == '\'' {
+                let end = rest[1..].find('\'').map_or(rest.len(), |at| at + 1);
+                out.push_str(&rest[1..end]);
+                rest = rest.get(end + 1..).unwrap_or("");
+                continue;
+            }
+            let run = rest.chars().take_while(|&c| c == first).count();
+            let (used, text) = match (first, run) {
+                ('H', 2..) => (2, format!("{:02}", self.hour)),
+                ('H', _) => (1, self.hour.to_string()),
+                ('h', 2..) => (2, format!("{hour12:02}")),
+                ('h', _) => (1, hour12.to_string()),
+                ('m', 2..) => (2, format!("{:02}", self.minute)),
+                ('s', 2..) => (2, format!("{:02}", self.second)),
+                ('t', 2..) => (
+                    2,
+                    if self.hour < 12 { &names.am } else { &names.pm }.clone(),
+                ),
+                ('d', 4..) => (4, names.days[weekday].clone()),
+                ('d', 3) => (3, names.short_days[weekday].clone()),
+                ('d', 2) => (2, format!("{:02}", self.day)),
+                ('d', _) => (1, self.day.to_string()),
+                ('M', 4..) => (4, names.months[month].clone()),
+                ('M', 3) => (3, names.short_months[month].clone()),
+                ('M', 2) => (2, format!("{:02}", self.month)),
+                ('M', _) => (1, self.month.to_string()),
+                ('y', 4..) => (4, self.year.to_string()),
+                ('y', 2..) => (2, format!("{:02}", self.year % 100)),
+                _ => (first.len_utf8(), first.to_string()),
+            };
+            out.push_str(&text);
+            rest = &rest[used..];
+        }
+        out
+    }
+
+    /// Named numbers of the time, for gauges and clock hands.
+    #[must_use]
+    pub fn field(&self, name: &str) -> Option<f64> {
+        let (h, m, s) = (
+            f64::from(self.hour),
+            f64::from(self.minute),
+            f64::from(self.second),
+        );
+        Some(match name {
+            "hour" => h,
+            "minute" => m,
+            "second" => s,
+            "day" => f64::from(self.day),
+            "month" => f64::from(self.month),
+            "year" => f64::from(self.year),
+            "hourAngle" => (h % 12.0) * 30.0 + m * 0.5,
+            "minuteAngle" => m * 6.0 + s * 0.1,
+            "secondAngle" => s * 6.0,
+            // Share of the day, the week, the month and the year that has passed, in percent.
+            "dayProgress" => (h * 3600.0 + m * 60.0 + s) / 864.0,
+            "weekProgress" => (f64::from(self.weekday) * 24.0 + h) / 1.68,
+            "monthProgress" => {
+                let days = days_in_month(i32::from(self.year), u32::from(self.month));
+                f64::from(self.day.saturating_sub(1)) / f64::from(days) * 100.0
+            }
+            "yearProgress" => {
+                let year = i32::from(self.year);
+                let before: u32 = (1..u32::from(self.month))
+                    .map(|m| days_in_month(year, m))
+                    .sum();
+                let total: u32 = (1..=12).map(|m| days_in_month(year, m)).sum();
+                f64::from(before + u32::from(self.day.saturating_sub(1))) / f64::from(total) * 100.0
+            }
+            _ => return None,
+        })
+    }
+}
+
+/// The latest reading of every source a widget asks for.
+#[derive(Debug, Clone, Default)]
+pub struct Values {
+    pub clock: Clock,
+    pub names: Names,
+    fields: BTreeMap<String, Value>,
+    history: BTreeMap<String, VecDeque<f32>>,
+    /// Loudness of the bands of what plays, low to high, 0 to about 1.
+    pub spectrum: Vec<f32>,
+    /// Cover of the song that plays.
+    pub cover: Option<Arc<Picture>>,
+}
+
+impl Values {
+    pub fn set(&mut self, key: &str, value: Value) {
+        self.fields.insert(key.to_string(), value);
+    }
+
+    pub fn number(&mut self, key: &str, value: f64) {
+        self.set(key, Value::Number(value));
+    }
+
+    pub fn text(&mut self, key: &str, value: impl Into<String>) {
+        self.set(key, Value::Text(value.into()));
+    }
+
+    pub fn flag(&mut self, key: &str, value: bool) {
+        self.set(key, Value::Bool(value));
+    }
+
+    /// Records a reading for the graphs of `key` too.
+    pub fn sample(&mut self, key: &str, value: f64) {
+        self.number(key, value);
+        let history = self.history.entry(key.to_string()).or_default();
+        history.push_back(value as f32);
+        while history.len() > HISTORY {
+            history.pop_front();
+        }
+    }
+
+    #[must_use]
+    pub fn get(&self, path: &str) -> Option<Value> {
+        if let Some(value) = self.fields.get(path) {
+            return Some(value.clone());
+        }
+        let field = path.strip_prefix("time.")?;
+        self.clock.field(field).map(Value::Number)
+    }
+
+    #[must_use]
+    pub fn history(&self, key: &str) -> Option<&VecDeque<f32>> {
+        self.history.get(key)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const EVENING: Clock = Clock {
+        year: 2026,
+        month: 12,
+        day: 27,
+        weekday: 6,
+        hour: 21,
+        minute: 5,
+        second: 9,
+    };
+
+    #[test]
+    fn time_patterns() {
+        let names = Names::default();
+        for (pattern, text) in [
+            ("HH:mm:ss", "21:05:09"),
+            ("h:mm tt", "9:05 PM"),
+            ("dddd, d MMMM yyyy", "Sunday, 27 December 2026"),
+            ("ddd dd MMM yy", "Sun 27 Dec 26"),
+            ("'at' HH'h'", "at 21h"),
+            ("MM/d", "12/27"),
+        ] {
+            assert_eq!(EVENING.format(pattern, &names), text, "{pattern}");
+        }
+    }
+
+    #[test]
+    fn dates() {
+        assert_eq!(weekday_of(2026, 12, 27), 6);
+        assert_eq!(weekday_of(2024, 1, 1), 0);
+        assert_eq!(days_in_month(2024, 2), 29);
+        assert_eq!(days_in_month(2100, 2), 28);
+        assert_eq!(EVENING.field("hourAngle"), Some(272.5));
+    }
+
+    #[test]
+    fn history_is_bounded() {
+        let mut values = Values::default();
+        for i in 0..HISTORY + 10 {
+            values.sample("cpu.usage", i as f64);
+        }
+        assert_eq!(values.history("cpu.usage").unwrap().len(), HISTORY);
+        assert_eq!(
+            values.get("cpu.usage"),
+            Some(Value::Number((HISTORY + 9) as f64))
+        );
+    }
+}
