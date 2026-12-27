@@ -25,6 +25,7 @@ use crate::workshop::detect_workshop_dir;
 /// What to change of a widget on the desktop; what is absent stays.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
+#[cfg_attr(not(windows), allow(dead_code))]
 pub struct WidgetChange {
     /// Settings to set, by key.
     pub settings: Option<std::collections::BTreeMap<String, serde_json::Value>>,
@@ -45,15 +46,18 @@ pub enum UiRequest {
     /// The Widgets tab asks for the gallery and what is on the desktop.
     WidgetsState,
     /// Put a widget of the gallery on the desktop.
+    #[cfg_attr(not(windows), allow(dead_code))]
     WidgetAdd {
         widget: String,
     },
     /// Change a widget on the desktop.
+    #[cfg_attr(not(windows), allow(dead_code))]
     WidgetChange {
         id: String,
         #[serde(flatten)]
         change: WidgetChange,
     },
+    #[cfg_attr(not(windows), allow(dead_code))]
     WidgetRemove {
         id: String,
     },

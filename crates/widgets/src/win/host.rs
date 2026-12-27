@@ -690,8 +690,13 @@ impl Host {
 
     /// Draws the windows whose picture would change.
     fn draw_due(&mut self) {
+        self.draw(|_| true);
+    }
+
+    /// As `draw_due`, of the widgets `which` picks.
+    fn draw(&mut self, which: impl Fn(&Widget) -> bool) {
         for i in 0..self.widgets.len() {
-            if self.widgets[i].covered {
+            if self.widgets[i].covered || !which(&self.widgets[i]) {
                 continue;
             }
             let values = self.values_for(&self.widgets[i]);
@@ -830,8 +835,13 @@ impl Host {
             self.check_covered();
         }
         let hidden = self.widgets.iter().all(|w| w.covered);
-        if !hidden && self.sources.read(&mut self.values) {
-            self.draw_due();
+        if !hidden {
+            let changed = self.sources.read(&mut self.values);
+            if changed.readings {
+                self.draw_due();
+            } else if changed.sound {
+                self.draw(|widget| widget.paths.contains("audio.spectrum"));
+            }
         }
         let interval = if hidden {
             HIDDEN_TICK
@@ -1008,18 +1018,33 @@ fn signature(widget: &Widget, values: &Values) -> u64 {
         if !shown {
             continue;
         }
+        let gauge_value = match &element.kind {
+            Kind::Ring { value, .. } | Kind::Bar { value, .. } => Some(value.as_str()),
+            _ => None,
+        };
         for template in bind::templates(element) {
-            if template.contains('{') {
+            // A gauge's value is taken below.
+            if template.contains('{') && Some(template) != gauge_value {
                 bind::text(template, values).hash(&mut hash);
             }
         }
         // What is drawn from numbers, finer than they are written.
         match &element.kind {
-            Kind::Ring { value, .. } | Kind::Bar { value, .. } => {
-                (bind::value(value, values) * 100.0)
-                    .round()
-                    .to_bits()
-                    .hash(&mut hash);
+            // To the pixel: a song's progress creeps far more finely than can be seen.
+            Kind::Bar {
+                value,
+                max,
+                vertical,
+                ..
+            } => {
+                let length = if *vertical { element.h } else { element.w } * widget.scale;
+                gauge(value, *max, length, values).hash(&mut hash);
+            }
+            Kind::Ring {
+                value, max, sweep, ..
+            } => {
+                let around = element.w.min(element.h) * widget.scale * std::f32::consts::PI;
+                gauge(value, *max, around * *sweep / 360.0, values).hash(&mut hash);
             }
             Kind::Graph { source, .. } => {
                 if let Some(history) = values.history(source) {
@@ -1057,6 +1082,12 @@ fn signature(widget: &Widget, values: &Values) -> u64 {
         }
     }
     hash.finish()
+}
+
+/// How many pixels of a gauge `length` long are filled.
+fn gauge(value: &str, max: f32, length: f32, values: &Values) -> u32 {
+    let share = (bind::value(value, values) as f32 / max.max(f32::EPSILON)).clamp(0.0, 1.0);
+    (share * length).round() as u32
 }
 
 /// The buttons that are shown, in the window's pixels.

@@ -133,6 +133,18 @@ struct Media {
     cover_revision: u64,
 }
 
+/// How long after the last sound bars are still followed closely.
+const QUIET_AFTER: Duration = Duration::from_secs(2);
+
+/// What a read brought.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Changed {
+    /// Time, readings or the player: any widget may show something new.
+    pub readings: bool,
+    /// The sound's bars only.
+    pub sound: bool,
+}
+
 /// Every source, with what it needs running.
 pub struct Sources {
     needed: BTreeSet<String>,
@@ -146,6 +158,7 @@ pub struct Sources {
     last_second: Option<Instant>,
     last_disk: Option<Instant>,
     last_gpu: Option<Instant>,
+    heard: Option<Instant>,
 }
 
 impl Default for Sources {
@@ -162,6 +175,7 @@ impl Default for Sources {
             last_second: None,
             last_disk: None,
             last_gpu: None,
+            heard: None,
         }
     }
 }
@@ -216,10 +230,11 @@ impl Sources {
         self.last_gpu = None;
     }
 
-    /// Whether bars move with the sound, which wants drawing many times a second.
+    /// Whether bars are moving with sound, which wants drawing many times a second. In silence
+    /// they are looked at as often as everything else.
     #[must_use]
     pub fn animates(&self) -> bool {
-        self.audio.is_some()
+        self.audio.is_some() && self.heard.is_some_and(|at| at.elapsed() < QUIET_AFTER)
     }
 
     /// Pauses capturing while nothing is shown.
@@ -235,9 +250,10 @@ impl Sources {
         }
     }
 
-    /// Reads what is due into `values`; true when something a widget shows may have changed.
-    pub fn read(&mut self, values: &mut Values) -> bool {
+    /// Reads what is due into `values`.
+    pub fn read(&mut self, values: &mut Values) -> Changed {
         let mut changed = false;
+        let mut sound = false;
         let now = Instant::now();
         let clock = local_time();
         if clock != values.clock {
@@ -246,13 +262,23 @@ impl Sources {
         }
         if let Some(audio) = &self.audio {
             let snapshot = audio.snapshot();
-            values.spectrum = snapshot
+            let spectrum: Vec<f32> = snapshot
                 .left_64
                 .iter()
                 .zip(&snapshot.right_64)
                 .map(|(l, r)| (l + r) / 2.0)
                 .collect();
-            changed = true;
+            if spectrum.iter().any(|v| *v > 0.005) {
+                self.heard = Some(now);
+            }
+            sound = spectrum.len() != values.spectrum.len()
+                || spectrum
+                    .iter()
+                    .zip(&values.spectrum)
+                    .any(|(a, b)| (a - b).abs() > 0.004);
+            if sound {
+                values.spectrum = spectrum;
+            }
         }
         changed |= self.read_media(values);
         if self
@@ -263,7 +289,10 @@ impl Sources {
             self.read_system(values, now);
             changed = true;
         }
-        changed
+        Changed {
+            readings: changed,
+            sound,
+        }
     }
 
     fn read_media(&mut self, values: &mut Values) -> bool {
@@ -443,7 +472,7 @@ mod tests {
         .into();
         sources.require(&paths);
         let mut values = Values::default();
-        assert!(sources.read(&mut values));
+        assert!(sources.read(&mut values).readings);
         let number = |key: &str| match values.get(key) {
             Some(Value::Number(n)) => n,
             other => panic!("{key}: {other:?}"),
