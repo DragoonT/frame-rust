@@ -180,6 +180,8 @@ pub enum Action {
     CalendarPrevious,
     #[serde(rename = "calendar.next")]
     CalendarNext,
+    #[serde(rename = "calendar.today")]
+    CalendarToday,
 }
 
 impl Action {
@@ -213,6 +215,9 @@ pub enum Kind {
         stroke: Option<Paint>,
         #[serde(default = "one_f32")]
         stroke_width: f32,
+        /// Length of the dashes and of the gaps between them; a zero length gives dots.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        dash: Option<[f32; 2]>,
     },
     /// From the top left of the box to the point `w`, `h` further on.
     Line {
@@ -222,6 +227,8 @@ pub enum Kind {
         /// Rounded ends.
         #[serde(default)]
         round: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        dash: Option<[f32; 2]>,
     },
     Text {
         text: String,
@@ -282,6 +289,9 @@ pub enum Kind {
         start: f32,
         #[serde(default = "full_circle")]
         sweep: f32,
+        /// Cuts the gauge into pieces.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        dash: Option<[f32; 2]>,
     },
     Bar {
         value: String,

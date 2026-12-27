@@ -36,11 +36,11 @@ pub(crate) fn cmd_widgets(args: &[String]) -> Result<(), String> {
     })
 }
 
-/// `render-widget <id>... --out <png> [--scale N] [--folder <dir>]`: draws one widget, or several
+/// `render-widget <id>... --out <png> [--scale N] [--folder <dir>] [--idle]`: draws one widget, or several
 /// side by side on a wallpaper-like background.
 pub(crate) fn cmd_render_widget(args: &[String]) -> Result<(), String> {
     let mut ids = Vec::new();
-    let (mut out, mut scale, mut folder) = (None, 2.0f32, None);
+    let (mut out, mut scale, mut folder, mut idle) = (None, 2.0f32, None, false);
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         let mut value = || rest.next().ok_or_else(|| format!("{arg} needs a value"));
@@ -48,6 +48,7 @@ pub(crate) fn cmd_render_widget(args: &[String]) -> Result<(), String> {
             "--out" => out = Some(PathBuf::from(value()?)),
             "--scale" => scale = value()?.parse().map_err(|_| "--scale needs a number")?,
             "--folder" => folder = Some(PathBuf::from(value()?)),
+            "--idle" => idle = true,
             _ => ids.push(arg.clone()),
         }
     }
@@ -71,6 +72,7 @@ pub(crate) fn cmd_render_widget(args: &[String]) -> Result<(), String> {
             entry,
             &Instance::default(),
             scale.clamp(0.25, 4.0),
+            idle,
         )?;
         drawn.push(picture);
     }

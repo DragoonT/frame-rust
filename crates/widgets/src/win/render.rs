@@ -258,6 +258,24 @@ impl Renderer {
         unsafe { self.factory.CreateStrokeStyle(&properties, None) }
     }
 
+    /// A stroke of `width` broken into dashes and gaps of the given lengths, with round ends.
+    fn dashed(&self, width: f32, [on, off]: [f32; 2]) -> Result<ID2D1StrokeStyle> {
+        let properties = D2D1_STROKE_STYLE_PROPERTIES {
+            startCap: D2D1_CAP_STYLE_ROUND,
+            endCap: D2D1_CAP_STYLE_ROUND,
+            dashCap: D2D1_CAP_STYLE_ROUND,
+            lineJoin: D2D1_LINE_JOIN_ROUND,
+            miterLimit: 1.0,
+            dashStyle: D2D1_DASH_STYLE_CUSTOM,
+            ..Default::default()
+        };
+        // Direct2D counts dashes in stroke widths.
+        let width = width.max(0.1);
+        let dashes = [on.max(0.0) / width, off.max(0.1) / width];
+        // SAFETY: creating a stroke style on the factory; the dashes are read during the call.
+        unsafe { self.factory.CreateStrokeStyle(&properties, Some(&dashes)) }
+    }
+
     /// A path through `points`, closed and filled or open.
     fn path(&self, points: &[Vector2], closed: bool) -> Result<ID2D1PathGeometry> {
         // SAFETY: the sink is filled and closed before the geometry is used.
@@ -373,6 +391,7 @@ impl Renderer {
                 fill,
                 stroke,
                 stroke_width,
+                dash,
             } => {
                 let radius = w.min(h) / 2.0;
                 if let Some(fill) = fill {
@@ -393,20 +412,25 @@ impl Renderer {
                         radiusX: inner,
                         radiusY: inner,
                     };
+                    let style = dash.map(|d| self.dashed(*stroke_width, d)).transpose()?;
                     // SAFETY: drawing on the bound target.
-                    unsafe { self.target.DrawEllipse(&shape, &brush, *stroke_width, None) };
+                    unsafe {
+                        self.target
+                            .DrawEllipse(&shape, &brush, *stroke_width, style.as_ref());
+                    };
                 }
             }
             Kind::Line {
                 color,
                 width,
                 round,
+                dash,
             } => {
                 let brush = self.brush(color, area, values, opacity)?;
-                let style = if *round {
-                    Some(self.round_stroke()?)
-                } else {
-                    None
+                let style = match dash {
+                    Some(dash) => Some(self.dashed(*width, *dash)?),
+                    None if *round => Some(self.round_stroke()?),
+                    None => None,
                 };
                 // SAFETY: drawing on the bound target.
                 unsafe {
@@ -493,6 +517,7 @@ impl Renderer {
                 track,
                 start,
                 sweep,
+                dash,
             } => {
                 let radius = (w.min(h) - thickness) / 2.0;
                 if radius <= 0.0 {
@@ -501,7 +526,10 @@ impl Renderer {
                 let share =
                     (bind::value(value, values) as f32 / max.max(f32::EPSILON)).clamp(0.0, 1.0);
                 let sweep = sweep.clamp(0.0, 360.0);
-                let style = self.round_stroke()?;
+                let style = match dash {
+                    Some(dash) => self.dashed(*thickness, *dash)?,
+                    None => self.round_stroke()?,
+                };
                 let part = |paint: &Paint, degrees: f32| -> Result<()> {
                     if degrees <= 0.01 {
                         return Ok(());
@@ -514,7 +542,14 @@ impl Renderer {
                             radiusY: radius,
                         };
                         // SAFETY: drawing on the bound target.
-                        unsafe { self.target.DrawEllipse(&shape, &brush, *thickness, None) };
+                        unsafe {
+                            self.target.DrawEllipse(
+                                &shape,
+                                &brush,
+                                *thickness,
+                                dash.is_some().then_some(&style),
+                            );
+                        };
                     } else {
                         let arc = self.arc(center, radius, *start, degrees)?;
                         // SAFETY: drawing on the bound target.
@@ -759,45 +794,40 @@ impl Renderer {
         values: &Values,
         opacity: f32,
     ) -> Result<()> {
-        let count = text.chars().count();
-        if count == 0 {
+        // The dots that are lit and those that are off, by column and row.
+        let (dots, columns, rows) = glyphs::dots(text);
+        if columns == 0 {
             return Ok(());
         }
         let (width, height) = (area.right - area.left, area.bottom - area.top);
-        // A character is 5 dots wide with one between characters, and 7 high.
-        let columns = (count * 6 - 1) as f32;
-        let step = (width / columns).min(height / 7.0);
+        let columns = columns as f32;
+        let step = (width / columns).min(height / rows as f32);
         let left = match align {
             Align::Left => area.left,
             Align::Center => area.left + (width - step * columns) / 2.0,
             Align::Right => area.right - step * columns,
         };
-        let top = area.top + (height - step * 7.0) / 2.0;
+        let top = area.top + (height - step * rows as f32) / 2.0;
         let on = self.brush(color, area, values, opacity)?;
         let off = off
             .map(|paint| self.brush(paint, area, values, opacity))
             .transpose()?;
-        for (i, c) in text.chars().enumerate() {
-            for (row, bits) in glyphs::rows(c).iter().enumerate() {
-                for column in 0..5 {
-                    let lit = bits & (0x10 >> column) != 0;
-                    let brush = match (&off, lit) {
-                        (_, true) => &on,
-                        (Some(off), false) => off,
-                        (None, false) => continue,
-                    };
-                    let dot = D2D1_ELLIPSE {
-                        point: point(
-                            left + (i * 6 + column) as f32 * step + step / 2.0,
-                            top + row as f32 * step + step / 2.0,
-                        ),
-                        radiusX: step * 0.4,
-                        radiusY: step * 0.4,
-                    };
-                    // SAFETY: drawing on the bound target.
-                    unsafe { self.target.FillEllipse(&dot, brush) };
-                }
-            }
+        for (column, row, lit) in dots {
+            let brush = match (&off, lit) {
+                (_, true) => &on,
+                (Some(off), false) => off,
+                (None, false) => continue,
+            };
+            let dot = D2D1_ELLIPSE {
+                point: point(
+                    left + column as f32 * step + step / 2.0,
+                    top + row as f32 * step + step / 2.0,
+                ),
+                radiusX: step * 0.4,
+                radiusY: step * 0.4,
+            };
+            // SAFETY: drawing on the bound target.
+            unsafe { self.target.FillEllipse(&dot, brush) };
         }
         Ok(())
     }

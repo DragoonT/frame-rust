@@ -1,4 +1,5 @@
-//! A 5x7 dot font for the `matrix` element. Each row is five bits, the left dot highest.
+//! The dots of the `matrix` element: a 5x7 font, and small pictures named `@sun`, `@rain`, ...
+//! In the font each row is five bits, the left dot highest.
 
 /// Rows of `c`, top to bottom; blank for what the font does not have.
 #[must_use]
@@ -48,5 +49,189 @@ pub fn rows(c: char) -> [u8; 7] {
         '/' => [0x00, 0x01, 0x02, 0x04, 0x08, 0x10, 0x00],
         '+' => [0x00, 0x04, 0x04, 0x1F, 0x04, 0x04, 0x00],
         _ => [0; 7],
+    }
+}
+
+/// Small pictures, `#` being a lit dot.
+const PICTURES: &[(&str, &[&str])] = &[
+    (
+        "sun",
+        &[
+            ".....#.....",
+            ".#.......#.",
+            "....###....",
+            "...#####...",
+            "#..#####..#",
+            "...#####...",
+            "....###....",
+            ".#.......#.",
+            ".....#.....",
+        ],
+    ),
+    (
+        "moon",
+        &[
+            "....####...",
+            "..####.....",
+            ".####......",
+            ".###.......",
+            ".###.......",
+            ".####......",
+            "..#####..#.",
+            "...#######.",
+            ".....###...",
+        ],
+    ),
+    (
+        "partly",
+        &[
+            ".......#...",
+            "....#.....#",
+            "......###..",
+            "...#######.",
+            "..#####.##.",
+            ".#########.",
+            "###########",
+            "###########",
+            ".#########.",
+        ],
+    ),
+    (
+        "cloudy",
+        &[
+            "...........",
+            "....###....",
+            "...#####...",
+            "..#######..",
+            ".#########.",
+            "###########",
+            "###########",
+            ".#########.",
+            "...........",
+        ],
+    ),
+    (
+        "fog",
+        &[
+            "...........",
+            ".########..",
+            "...........",
+            "..#########",
+            "...........",
+            "#########..",
+            "...........",
+            "..########.",
+            "...........",
+        ],
+    ),
+    (
+        "rain",
+        &[
+            "....###....",
+            "..######...",
+            ".#########.",
+            "###########",
+            ".#########.",
+            "...........",
+            ".#..#..#...",
+            "...........",
+            "..#..#..#..",
+        ],
+    ),
+    (
+        "snow",
+        &[
+            "....###....",
+            "..######...",
+            ".#########.",
+            "###########",
+            ".#########.",
+            "...........",
+            ".#...#...#.",
+            "...#...#...",
+            ".#...#...#.",
+        ],
+    ),
+    (
+        "storm",
+        &[
+            "....###....",
+            "..######...",
+            ".#########.",
+            "###########",
+            ".###..####.",
+            "....##.....",
+            "...####....",
+            ".....#.....",
+            "....#......",
+        ],
+    ),
+    (
+        "heart",
+        &[
+            "...........",
+            "..##...##..",
+            ".####.####.",
+            ".#########.",
+            ".#########.",
+            "..#######..",
+            "...#####...",
+            "....###....",
+            ".....#.....",
+        ],
+    ),
+];
+
+/// The dots of `text` as (column, row, lit), with the number of columns and rows.
+#[must_use]
+pub fn dots(text: &str) -> (Vec<(usize, usize, bool)>, usize, usize) {
+    if let Some(name) = text.strip_prefix('@') {
+        let Some((_, picture)) = PICTURES.iter().find(|(known, _)| *known == name) else {
+            return (Vec::new(), 0, 0);
+        };
+        let columns = picture.first().map_or(0, |row| row.len());
+        let dots = picture
+            .iter()
+            .enumerate()
+            .flat_map(|(row, line)| {
+                line.bytes()
+                    .enumerate()
+                    .map(move |(column, dot)| (column, row, dot == b'#'))
+            })
+            .collect();
+        return (dots, columns, picture.len());
+    }
+    // A character is 5 dots wide with one between characters, and 7 high.
+    let dots: Vec<_> = text
+        .chars()
+        .enumerate()
+        .flat_map(|(i, c)| {
+            rows(c)
+                .into_iter()
+                .enumerate()
+                .flat_map(move |(row, bits)| {
+                    (0..5).map(move |column| (i * 6 + column, row, bits & (0x10 >> column) != 0))
+                })
+        })
+        .collect();
+    let columns = (text.chars().count() * 6).saturating_sub(1);
+    (dots, columns, 7)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_and_pictures_become_dots() {
+        let (digits, columns, rows) = dots("10");
+        assert_eq!((columns, rows), (11, 7));
+        assert!(digits.iter().any(|&(c, _, lit)| lit && c > 5));
+        assert_eq!(dots("").1, 0);
+        assert_eq!(dots("@nothing").1, 0);
+        for (name, picture) in PICTURES {
+            assert!(picture.iter().all(|row| row.len() == 11), "{name}");
+            assert_eq!(picture.len(), 9, "{name}");
+        }
     }
 }

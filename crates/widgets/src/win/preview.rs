@@ -41,7 +41,6 @@ pub fn sample_values() -> Values {
     values.flag("battery.charging", true);
     values.flag("battery.present", true);
     values.number("system.uptime", 3.0 * 3600.0 + 42.0 * 60.0);
-    values.number("system.processes", 214.0);
     values.text("system.user", "frame");
     values.text("system.computer", "desktop");
     values.text("media.title", "Midnight City");
@@ -70,7 +69,29 @@ pub fn sample_values() -> Values {
     values.text("weather.icon", "cloudy");
     values.text("weather.city", "Istanbul");
     values.flag("weather.ready", true);
+    for name in [
+        "sun", "moon", "partly", "cloudy", "fog", "rain", "snow", "storm",
+    ] {
+        values.flag(&format!("weather.is.{name}"), name == "cloudy");
+    }
     values
+}
+
+/// The same moment with nothing playing, no weather yet and no battery: how a widget looks
+/// when there is nothing to show.
+fn quiet(values: &mut Values) {
+    values.flag("media.present", false);
+    values.flag("media.playing", false);
+    for key in ["media.title", "media.artist", "media.album"] {
+        values.text(key, "");
+    }
+    for key in ["media.position", "media.duration", "media.progress"] {
+        values.number(key, 0.0);
+    }
+    values.cover = None;
+    values.spectrum = vec![0.0; 64];
+    values.flag("battery.present", false);
+    values.forget("weather.");
 }
 
 /// A plain cover to stand for a song's.
@@ -129,6 +150,7 @@ pub fn draw(
     entry: &Entry,
     instance: &Instance,
     scale: f32,
+    idle: bool,
 ) -> Result<image::RgbaImage, String> {
     let [width, height] = entry.widget.size;
     let surface = Surface::new(
@@ -138,6 +160,15 @@ pub fn draw(
     .map_err(|e| e.to_string())?;
     let mut values = sample_values();
     instance.apply_settings(&entry.widget, &mut values);
+    if idle {
+        quiet(&mut values);
+    }
+    values.show_month(0);
+    let target = match values.get("settings.date") {
+        Some(crate::value::Value::Text(text)) => text,
+        _ => String::new(),
+    };
+    values.count_down(&target);
     renderer
         .draw(
             &surface,

@@ -679,6 +679,14 @@ impl Host {
         widget
             .instance
             .apply_settings(&widget.entry.widget, &mut values);
+        values.show_month(widget.state.month_offset);
+        if widget.paths.iter().any(|p| p.starts_with("countdown.")) {
+            let target = match values.get("settings.date") {
+                Some(crate::value::Value::Text(text)) => text,
+                _ => String::new(),
+            };
+            values.count_down(&target);
+        }
         if widget.paths.iter().any(|p| p.starts_with("weather.")) {
             let text = |key: &str| match values.get(key) {
                 Some(crate::value::Value::Text(text)) => text,
@@ -879,6 +887,7 @@ impl Host {
             Action::MediaNext => self.sources.media_command(MediaTransportCommand::Next),
             Action::CalendarPrevious => self.widgets[i].state.month_offset -= 1,
             Action::CalendarNext => self.widgets[i].state.month_offset += 1,
+            Action::CalendarToday => self.widgets[i].state.month_offset = 0,
         }
         self.widgets[i].drawn = None;
         self.draw_due();

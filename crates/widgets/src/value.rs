@@ -77,6 +77,30 @@ pub fn days_in_month(year: i32, month: u32) -> u32 {
     }
 }
 
+/// Days from 1970-01-01 to a date of the Gregorian calendar.
+fn day_number(year: i32, month: u32, day: u32) -> i64 {
+    let year = i64::from(year) - i64::from(month <= 2);
+    let era = year.div_euclid(400);
+    let of_era = year - era * 400;
+    let from_march = i64::from((month + 9) % 12);
+    let of_year = (153 * from_march + 2) / 5 + i64::from(day) - 1;
+    era * 146_097 + of_era * 365 + of_era / 4 - of_era / 100 + of_year - 719_468
+}
+
+/// `2027-01-31` as a year, month and day that exist.
+fn date(text: &str) -> Option<(i32, u32, u32)> {
+    let mut parts = text.trim().splitn(3, '-').map(str::parse::<u32>);
+    let (year, month, day) = (
+        i32::try_from(parts.next()?.ok()?).ok()?,
+        parts.next()?.ok()?,
+        parts.next()?.ok()?,
+    );
+    ((1970..=9999).contains(&year)
+        && (1..=12).contains(&month)
+        && (1..=days_in_month(year, month)).contains(&day))
+    .then_some((year, month, day))
+}
+
 /// The weekday of a date, 0 for Monday.
 #[must_use]
 pub fn weekday_of(year: i32, month: u32, day: u32) -> u32 {
@@ -225,6 +249,40 @@ impl Values {
         self.clock.field(field).map(Value::Number)
     }
 
+    /// The month a calendar shows, `offset` months from this one.
+    pub fn show_month(&mut self, offset: i32) {
+        let months = i32::from(self.clock.year) * 12 + i32::from(self.clock.month) - 1 + offset;
+        let month = months.rem_euclid(12) as usize;
+        self.text("calendar.month", self.names.months[month].clone());
+        self.number("calendar.year", f64::from(months.div_euclid(12)));
+        self.flag("calendar.current", offset == 0);
+    }
+
+    /// What is left until the start of `target` (`2027-01-31`), as `countdown.*`.
+    pub fn count_down(&mut self, target: &str) {
+        let Some((year, month, day)) = date(target) else {
+            self.flag("countdown.ready", false);
+            return;
+        };
+        let today = day_number(
+            i32::from(self.clock.year),
+            u32::from(self.clock.month),
+            u32::from(self.clock.day),
+        );
+        let gone = i64::from(self.clock.hour) * 60 + i64::from(self.clock.minute);
+        let left = ((day_number(year, month, day) - today) * 1440 - gone).max(0);
+        self.flag("countdown.ready", true);
+        self.flag("countdown.passed", left == 0);
+        self.number("countdown.days", (left / 1440) as f64);
+        self.number("countdown.hours", (left % 1440 / 60) as f64);
+        self.number("countdown.minutes", (left % 60) as f64);
+    }
+
+    /// Drops the values whose path starts with `prefix`.
+    pub fn forget(&mut self, prefix: &str) {
+        self.fields.retain(|path, _| !path.starts_with(prefix));
+    }
+
     #[must_use]
     pub fn history(&self, key: &str) -> Option<&VecDeque<f32>> {
         self.history.get(key)
@@ -279,6 +337,36 @@ mod tests {
         assert_eq!(
             values.get("cpu.usage"),
             Some(Value::Number((HISTORY + 9) as f64))
+        );
+    }
+
+    #[test]
+    fn a_countdown_and_a_shown_month() {
+        let mut values = Values {
+            clock: Clock {
+                year: 2026,
+                month: 12,
+                day: 27,
+                weekday: 6,
+                hour: 18,
+                minute: 30,
+                second: 0,
+            },
+            ..Values::default()
+        };
+        values.count_down("2027-01-01");
+        assert_eq!(values.get("countdown.days"), Some(Value::Number(4.0)));
+        assert_eq!(values.get("countdown.hours"), Some(Value::Number(5.0)));
+        assert_eq!(values.get("countdown.minutes"), Some(Value::Number(30.0)));
+        values.count_down("2026-02-30");
+        assert_eq!(values.get("countdown.ready"), Some(Value::Bool(false)));
+        values.count_down("2020-01-01");
+        assert_eq!(values.get("countdown.passed"), Some(Value::Bool(true)));
+        values.show_month(1);
+        assert_eq!(values.get("calendar.year"), Some(Value::Number(2027.0)));
+        assert_eq!(
+            values.get("calendar.month"),
+            Some(Value::Text("January".into()))
         );
     }
 }
