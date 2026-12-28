@@ -1,29 +1,33 @@
 # Writing a widget
 
-A widget is a folder holding `widget.json` and, if it wants them, pictures. Its own widgets go in
+A widget is a folder with a `widget.json` and, if it wants them, pictures and fonts. Yours go in
 `%APPDATA%\frame-rust\widgets\<id>\`; saving the file updates the desktop within a second.
 
 ```json
 {
-  "name": "Simple Clock",
+  "name": "Simple clock",
   "description": "Hours and minutes",
   "category": "clock",
+  "set": "Mine",
   "author": "you",
   "size": [200, 90],
   "settings": [
-    { "key": "accent", "type": "color", "label": "Text", "default": "#ffffff" }
+    { "key": "text", "type": "color", "label": "Letters", "default": "#ffffff" }
   ],
+  "palettes": [ { "name": "Ink", "values": { "text": "#16181d" } } ],
   "elements": [
-    { "type": "rect", "w": 200, "h": 90, "radius": 20, "fill": "#121318a8", "stroke": "#ffffff14" },
-    { "type": "text", "w": 200, "h": 90, "text": "{time:HH:mm}", "size": 48, "weight": "light",
-      "color": "{settings.accent}", "align": "center" }
+    { "type": "text", "w": 200, "h": 90, "text": "{time:HH:mm}", "size": 64, "font": "Jost",
+      "color": "{settings.text}", "fit": true }
   ]
 }
 ```
 
-`category` is one of `clock`, `calendar`, `system`, `media`, `weather`, `misc`. Positions and sizes
-are units at 100% scaling. Elements are drawn in order, later ones on top. No programs, scripts,
-web addresses or files outside the folder.
+- `category`: `clock`, `calendar`, `system`, `media`, `weather` or `misc`. `set` groups widgets drawn
+  alike.
+- Sizes are units at 100% scaling. Elements are drawn in order, later ones on top.
+- `palettes` are ready-made choices of settings; the user picks one with a click.
+- `fonts`: `["MyFont.ttf"]`, files of the folder whose families the texts can name.
+- No programs, scripts, web addresses or files outside the folder.
 
 ## Every element
 
@@ -31,75 +35,92 @@ web addresses or files outside the folder.
 |---|---|
 | `type` | which element, see below |
 | `x`, `y`, `w`, `h` | its box |
-| `visible` | `"{media.playing}"` or `"!{media.present}"`: drawn only while it holds |
+| `visible` | drawn only while this holds: `"{media.playing}"`, `"!{media.present}"`, `"{cpu.usage} > 80"`, `"{settings.style} = tall & {time.hour} >= 18"`. Signs `= != > < >= <=`, joined with `&` (first) and `\|` |
 | `opacity` | 0 to 1 |
-| `rotate` | degrees clockwise, a number or a binding such as `"{time.minuteAngle}"` |
+| `rotate` | degrees clockwise: a number, `"{time.minuteAngle}"`, or a sum such as `"{audio.left} * 0.9 - 45"` |
 | `pivot` | `[x, y]` to turn about, in widget units (the box's centre when absent) |
+| `shift` | `["{disk.usage} * 1.2", "0"]`: moves the element right and down |
+| `repeat` | `{ "count": 7, "dx": 40, "dy": 0, "turn": 0, "from": 0 }`: copies, each moved and turned one step more; `{i}` in any text is the copy's number |
 
-A colour is `"#RRGGBB"`, `"#RRGGBBAA"`, a binding (`"{settings.accent}"`), a binding with an alpha
-suffix (`"{settings.accent}80"`), or a gradient `{ "from": "#...", "to": "#...", "angle": 90 }`
-(0 runs left to right, 90 top to bottom).
+Colours are `"#RRGGBB"`, `"#RRGGBBAA"`, a binding (`"{settings.text}"`), a binding with an alpha
+suffix (`"{settings.text}80"`), a gradient `{ "from": "#…", "to": "#…", "angle": 90, "radial": false }`
+(0 runs left to right, 90 top to bottom) or `{ "stops": [[0, "#…"], [0.4, "#…"], [1, "#…"]], "angle": 90 }`.
 
 ## Elements
 
-| `type` | Fields (defaults) | Notes |
-|---|---|---|
-| `rect` | `fill`, `stroke`, `stroke_width` (1), `radius` (0) | a large radius gives a pill |
-| `circle` | `fill`, `stroke`, `stroke_width` (1), `dash` | the circle inside the box |
-| `line` | `color`, `width` (1), `round` (false), `dash` | from (x, y) to (x+w, y+h) |
-| `text` | `text`, `size` (16), `weight`, `font` (Segoe UI), `color` (white), `align` left/center/right, `valign` top/middle/bottom (middle), `spacing` (0), `uppercase`, `wrap`, `shadow` | long unwrapped text ends in an ellipsis; `shadow` is a colour drawn a little lower |
-| `matrix` | `text`, `color`, `off`, `align` | 5x7 dot letters (`0-9 A-Z : . - ° % / +`), or a picture: `@sun @moon @partly @cloudy @fog @rain @snow @storm @heart`. `@{weather.icon}` picks by the weather |
-| `image` | `source`, `radius`, `fit` cover/contain | a file in the folder, or `{media.cover}`; a radius of half the box makes it round |
-| `ring` | `value`, `max` (100), `thickness` (6), `color`, `track`, `start` (0 = twelve o'clock), `sweep` (360), `dash` | an arc gauge |
-| `bar` | `value`, `max` (100), `color`, `track`, `radius`, `vertical` | |
-| `graph` | `source` (`cpu.usage` without braces), `max` (highest seen when absent), `floor` (the lowest that highest may be), `color`, `fill`, `width` (2) | the last 90 readings |
-| `spectrum` | `bars` (32), `gap` (3), `color`, `radius`, `mirror` | the sound being played |
-| `calendar` | `color`, `muted`, `accent` (behind today), `accent_text`, `size` (13), `sunday_first` | weekday names and the days of a month |
-| `button` | `action`, `icon`, `color` | `media.previous`, `media.toggle`, `media.next`, `calendar.previous`, `calendar.next`, `calendar.today`; icons `play pause toggle next previous left right` |
+| `type` | Fields (defaults) |
+|---|---|
+| `rect` | `fill`, `stroke`, `stroke_width` (1), `radius` (0), `dash`, `shadow` (a soft one, a colour), `shadow_size` (12) |
+| `circle` | `fill`, `stroke`, `stroke_width` (1), `dash`: the circle inside the box |
+| `line` | `color`, `width` (1), `round`, `dash`: from (x, y) to (x+w, y+h) |
+| `path` | `d` (SVG path data from the box's corner), `view` `[w, h]` the data is drawn for (then scaled to the box), `fill`, `stroke`, `stroke_width` |
+| `symbol` | `name`, `color`, `width` (1.6, of a 24 wide drawing), `filled`. Names: `{weather.icon}`, `sun moon partly cloudy fog rain snow storm drop wind sunrise sunset heart bolt note cpu memory disk down up battery clock play pause next previous thermometer location` |
+| `ticks` | marks around a dial: `count`, `length`, `width` (1), `color`, `start` (0 is twelve o'clock), `sweep` (360), `skip` (leaves out every n-th), `value` + `max` (100) + `track` to light only some, as a gauge |
+| `text` | `text`, `size` (16), `weight` (thin light regular medium semibold bold black), `font`, `color`, `align` left/center/right, `valign` top/middle/bottom (middle), `spacing`, `uppercase`, `italic`, `fit` (shrinks to the box's width), `wrap`, `line_height` (share of size), `outline` (draws only the edges, this wide), `shadow` (a hard one, a colour), `plain` (without accents, for fonts that lack them). Long text ends in an ellipsis unless `fit` or `wrap` |
+| `matrix` | 5x7 dot letters: `text`, `color`, `off`, `align`; or a picture `@sun … @heart`, `@{weather.icon}` |
+| `image` | `source` (a file, or `{media.cover}`), `radius` (half the box makes it round), `fit` cover/contain, `duotone` `["#dark", "#light"]` |
+| `ring` | `value`, `max` (100), `thickness` (6), `color`, `track`, `start`, `sweep` (360), `dash` |
+| `bar` | `value`, `max` (100), `color`, `track`, `radius`, `vertical` |
+| `graph` | `source` (`cpu.usage`, no braces), `max` (the highest seen when absent), `floor` (the least that may be), `color`, `fill`, `width` (2), `style` line/bars, `points` (90) |
+| `spectrum` | `style` bars/blocks/wave/radial, `bars` (32), `gap` (3), `color`, `radius`, `mirror`, `segment` (lamp height, or line width of a wave), `off` (unlit lamps, or the fill under a wave), `inner` (radius the rays start at) |
+| `calendar` | `color`, `muted` (weekday names, weekends), `accent` (today's mark), `accent_text`, `size` (13), `font`, `weight`, `mark` circle/square/ring/underline, `heads` (true), `others` (colour of the neighbouring months' days), `sunday_first` (`"{settings.sunday}"`) |
+| `button` | `action` `media.previous media.toggle media.next calendar.previous calendar.next calendar.today`, `icon` `play pause toggle next previous left right none`, `color`. `none` makes a drawing beneath it clickable |
 
-`weight` is `thin`, `light`, `regular`, `medium`, `semibold` or `bold`. `dash` is `[dash, gap]` in
-units; `[0, 5]` gives a row of dots.
+## Fonts
+
+Installed ones, and these, which come with the app: Barlow Condensed (medium, bold), Big Shoulders
+Display (thin to black), Bodoni Moda (regular to black), Caveat (handwriting), Courier Prime, DM Mono
+(regular, medium), DSEG7 Classic (digits of an LCD), DSEG14 Classic (letters of one, capitals only: use
+`uppercase` and `plain`), Gruppo, Jost (thin to black), Libre Barcode 39 (`*TEXT*`), Limelight, Megrim,
+Michroma, Pixelify Sans (regular to bold). A text the font cannot write is set in Segoe UI.
 
 ## Values
 
-`{source.field:format}`. Number formats: `0`, `00`, `0.0`, `floor` (never rounded up), `bytes`,
-`rate`, `duration` (`3:42:00`, `3d 3h`). Text formats: `upper`, `lower`. A missing value shows as
-`–`.
+`{source.field:format}`. Number formats `0`, `00`, `0.0`, `floor`, `bytes`, `rate`, `duration`
+(`3:42:00`, `3d 3h`), `bar20` (twenty characters of █ and ░). Text formats `upper`, `lower`. A missing
+value shows as `–`.
 
 | Source | Fields |
 |---|---|
-| time | `{time:HH:mm}` (patterns `HH H hh h mm ss tt dddd ddd dd d MMMM MMM MM M yyyy yy`, `'quoted'`); `time.hour minute second day month year hourAngle minuteAngle secondAngle dayProgress weekProgress monthProgress yearProgress` |
-| calendar | `calendar.month` (name of the month shown), `calendar.year`, `calendar.current` |
+| time | `{time:HH:mm}`; patterns `HH H hh h mm ss tt dddd ddd dd d MMMM MMM MM M yyyy yy`, `'quoted'`. Numbers: `time.hour minute second day month year weekday` (0 is Monday) `hourAngle minuteAngle secondAngle dayProgress weekProgress monthProgress yearProgress moonPhase` (0 new, 0.5 full) `moonLight` (percent) |
+| other days | `{time+1d:dddd}` tomorrow, `{time+-1d:d}` yesterday, `{week+0:d}` Monday of this week to `{week+6:d}` Sunday |
+| a city's time | a setting `{ "key": "city1", "type": "city", "label": "City", "default": "Tokyo" }` gives `{city1:HH:mm}`, `{city1.hourAngle}`, `{city1.hour}`; its name is `{settings.city1}` |
+| calendar | `calendar.month year current`: the month the buttons turned to |
 | countdown | `countdown.days hours minutes ready passed`, from a `text` setting `date` (`2027-01-01`; empty means the next New Year) |
-| cpu | `cpu.usage` |
-| memory | `memory.usage used free total` (bytes) |
-| disk | `disk.usage used free total` (the system drive) |
-| network | `network.down up` (bytes per second) |
-| gpu | `gpu.usage` |
+| cpu, gpu | `cpu.usage`, `gpu.usage` |
+| memory, disk | `usage used free total` (bytes; the system drive) |
+| network | `network.down up` (bytes a second) |
 | battery | `battery.present level charging` |
-| system | `system.uptime` (seconds), `system.user`, `system.computer` |
+| system | `system.uptime` (seconds), `user`, `computer` |
 | media | `media.present playing title artist album position duration progress`, `{media.cover}` |
-| weather | `weather.ready city temperature feels high low humidity wind uv condition icon`, `weather.is.sun/moon/partly/cloudy/fog/rain/snow/storm`; needs a `text` setting `city` and may have a `choice` setting `units` (`metric`, `imperial`) |
+| audio | `audio.left right level`: loudness, 0 to 100, falling like a needle |
+| weather | `weather.ready city temperature feels high low humidity wind uv condition icon sunrise sunset sun` (0 at sunrise, 100 at sunset) `daylight`; `weather.day0` (today) to `weather.day5`: `.icon .high .low .condition`. Needs a `text` setting `city`; may have a `choice` setting `units` (`metric`, `imperial`) |
+| word | words in the app's language: `processor memory graphics disk free used network download upload battery charging noBattery uptime nothingPlaying playing paused days hours minutes today week month year day until newYear feels humidity wind sunrise sunset moon total waiting clear partly cloudy fog drizzle rain snow storm` |
 | settings | `{settings.<key>}` |
 
-Only the sources a shown widget names are read.
+Only the sources a shown widget names are read, and it is drawn again only when something it shows
+changes. Seconds cost a drawing a second; sound costs thirty.
 
 ## Settings
 
 ```json
-{ "key": "accent", "type": "color", "label": "Accent", "default": "#ffffff" }
+{ "key": "text", "type": "color", "label": "Letters", "default": "#ffffff" }
 { "key": "size", "type": "number", "label": "Size", "default": 4, "min": 1, "max": 10, "step": 1 }
 { "key": "seconds", "type": "toggle", "label": "Seconds", "default": true }
-{ "key": "units", "type": "choice", "label": "Units", "default": "metric", "options": ["metric", "imperial"] }
+{ "key": "style", "type": "choice", "label": "Style", "default": "tall", "options": ["tall", "wide"] }
 { "key": "city", "type": "text", "label": "City", "default": "Istanbul" }
-{ "key": "font", "type": "font", "label": "Font", "default": "Georgia" }
+{ "key": "city1", "type": "city", "label": "City", "default": "Tokyo" }
+{ "key": "font", "type": "font", "label": "Font", "default": "Jost" }
 ```
+
+Use the keys `text`, `accent` and `back` for the main colours: "same colours for all widgets" sets
+those.
 
 ## Trying it
 
 ```
-frame-tools render-widget <id> --folder <widgets folder> --out preview.png --scale 2
-frame-tools render-widget <id> --folder <widgets folder> --out idle.png --idle
+frame-tools render-widget <id>... --folder <widgets folder> --out preview.png --scale 2
 ```
 
-`--idle` shows the widget with nothing playing, no weather yet and no battery.
+`--idle` shows it with nothing playing, no weather yet and no battery; `--language en`;
+`--set accent=#ff0000`; `--on photo.jpg` draws it on a picture.

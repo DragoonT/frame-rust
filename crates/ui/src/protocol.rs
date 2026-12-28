@@ -977,7 +977,7 @@ fn serve_widget(
     let drawn = frame_widgets::win::render::Renderer::new()
         .map_err(|e| e.to_string())
         .and_then(|mut renderer| {
-            frame_widgets::win::preview::draw(&mut renderer, entry, &shown, 1.5, false)
+            frame_widgets::win::preview::draw(&mut renderer, entry, &shown, 1.5, false, "en")
         })
         .and_then(|picture| {
             let mut png = std::io::Cursor::new(Vec::new());

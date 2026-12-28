@@ -9,4 +9,5 @@ pub mod preview;
 pub mod render;
 pub mod sources;
 pub mod surface;
+pub mod text;
 pub mod weather;

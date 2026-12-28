@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 /// Largest width or height of a widget, in design units.
 pub const MAX_SIZE: f32 = 2048.0;
 /// Most elements one widget may have.
-pub const MAX_ELEMENTS: usize = 400;
+pub const MAX_ELEMENTS: usize = 600;
 
 /// One widget, as written in its `widget.json`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -16,12 +16,25 @@ pub struct Widget {
     /// Groups widgets in the gallery: `clock`, `system`, `media`, `calendar`, `weather`, ...
     pub category: String,
     pub author: String,
+    /// The family it is drawn like; the library shows a set's widgets together.
+    pub set: String,
+    /// Font files of the widget's folder, whose families its texts can name.
+    pub fonts: Vec<String>,
     /// Width and height in design units.
     pub size: [f32; 2],
     /// What the user can change, in the order the settings panel lists it.
     pub settings: Vec<Setting>,
+    /// Ready-made choices of settings, mostly colours, that the user picks with one click.
+    pub palettes: Vec<Palette>,
     /// Drawn in this order, later ones on top.
     pub elements: Vec<Element>,
+}
+
+/// Settings that go together.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Palette {
+    pub name: String,
+    pub values: std::collections::BTreeMap<String, serde_json::Value>,
 }
 
 /// One entry of a widget's settings panel, read as `{settings.<key>}`.
@@ -62,6 +75,10 @@ pub enum SettingKind {
     Font {
         default: String,
     },
+    /// A city; its time is read as `{<key>:HH:mm}`, its name as `{settings.<key>}`.
+    City {
+        default: String,
+    },
 }
 
 fn hundred() -> f64 {
@@ -83,7 +100,8 @@ pub struct Element {
     pub w: f32,
     #[serde(default)]
     pub h: f32,
-    /// `{source.field}` or `!{source.field}`; drawn only while it holds.
+    /// Drawn only while it holds: `{source.field}`, `!{source.field}`, `{cpu.usage} > 80`,
+    /// joined with `&` and `|`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub visible: Option<String>,
     #[serde(default = "full")]
@@ -98,8 +116,44 @@ pub struct Element {
     /// Point the element turns about, in widget units. Its centre when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pivot: Option<[f32; 2]>,
+    /// Moves the element right and down by numbers or sums such as `{disk.usage} * 1.2`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shift: Option<[String; 2]>,
     #[serde(flatten)]
     pub kind: Kind,
+}
+
+fn text_or_flag<'de, D: serde::Deserializer<'de>>(from: D) -> Result<String, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Written {
+        Flag(bool),
+        Text(String),
+    }
+    Ok(match Written::deserialize(from)? {
+        Written::Flag(flag) => if flag { "1 = 1" } else { "" }.to_string(),
+        Written::Text(text) => text,
+    })
+}
+
+fn shadow_size() -> f32 {
+    12.0
+}
+
+fn symbol_width() -> f32 {
+    1.6
+}
+
+fn segment() -> f32 {
+    4.0
+}
+
+fn history() -> u32 {
+    crate::value::HISTORY as u32
+}
+
+fn yes() -> bool {
+    true
 }
 
 fn text_or_number<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Option<String>, D::Error> {
@@ -132,6 +186,17 @@ pub enum Paint {
         /// Degrees: 0 runs left to right, 90 top to bottom.
         #[serde(default)]
         angle: f32,
+        /// From the middle outwards instead.
+        #[serde(default)]
+        radial: bool,
+    },
+    /// More than two colours, each at a share (0 to 1) of the way.
+    Stops {
+        stops: Vec<(f32, String)>,
+        #[serde(default)]
+        angle: f32,
+        #[serde(default)]
+        radial: bool,
     },
 }
 
@@ -163,6 +228,7 @@ pub enum Weight {
     Medium,
     Semibold,
     Bold,
+    Black,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -184,6 +250,40 @@ pub enum Icon {
     Previous,
     Left,
     Right,
+    /// Nothing drawn: a place to click on a picture of a button.
+    None,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SpectrumStyle {
+    #[default]
+    Bars,
+    /// Bars cut into lamps `segment` high.
+    Blocks,
+    /// One flowing line, filled below.
+    Wave,
+    /// Rays around a circle of `inner` radius.
+    Radial,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GraphStyle {
+    #[default]
+    Line,
+    Bars,
+}
+
+/// How a calendar marks today.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mark {
+    #[default]
+    Circle,
+    Square,
+    Ring,
+    Underline,
 }
 
 /// What a button does. Widgets cannot run programs or open addresses.
@@ -225,6 +325,62 @@ pub enum Kind {
         stroke: Option<Paint>,
         #[serde(default = "one_f32")]
         stroke_width: f32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        dash: Option<[f32; 2]>,
+        /// A soft shadow of this colour around and below the box.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        shadow: Option<Paint>,
+        /// How far the shadow reaches.
+        #[serde(default = "shadow_size")]
+        shadow_size: f32,
+    },
+    /// A shape in SVG path data, drawn from the box's corner.
+    Path {
+        d: String,
+        /// Size of the drawing the data is in; scaled to the box when given.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        view: Option<[f32; 2]>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        fill: Option<Paint>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stroke: Option<Paint>,
+        #[serde(default = "one_f32")]
+        stroke_width: f32,
+    },
+    /// A picture by name: the weather's, or one of a small set of signs.
+    Symbol {
+        name: String,
+        #[serde(default = "white")]
+        color: Paint,
+        /// Width of the lines, in units of a 24 wide drawing.
+        #[serde(default = "symbol_width")]
+        width: f32,
+        #[serde(default)]
+        filled: bool,
+    },
+    /// Marks around a dial, from its rim inwards.
+    Ticks {
+        count: u32,
+        length: f32,
+        #[serde(default = "one_f32")]
+        width: f32,
+        #[serde(default = "white")]
+        color: Paint,
+        #[serde(default)]
+        start: f32,
+        #[serde(default = "full_circle")]
+        sweep: f32,
+        /// Leaves out every so many-th mark, where longer ones go.
+        #[serde(default)]
+        skip: u32,
+        /// How many are lit, as a gauge; all when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value: Option<String>,
+        #[serde(default = "hundred_f32")]
+        max: f32,
+        /// The marks past `value`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        track: Option<Paint>,
     },
     /// The circle inscribed in the box.
     Circle {
@@ -275,6 +431,20 @@ pub enum Kind {
         /// Drawn once behind the letters, a little lower, to stand off bright wallpapers.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         shadow: Option<Paint>,
+        #[serde(default)]
+        italic: bool,
+        /// Shrinks the letters until the text fits the box's width.
+        #[serde(default)]
+        fit: bool,
+        /// Distance between the lines of wrapped text, as a share of `size`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        line_height: Option<f32>,
+        /// Draws only the letters' edges, this wide.
+        #[serde(default)]
+        outline: f32,
+        /// Writes accented Latin letters without their marks, for fonts that lack them.
+        #[serde(default)]
+        plain: bool,
     },
     /// Text drawn as a dot matrix, 5x7 dots a character, fitted into the box.
     Matrix {
@@ -294,6 +464,9 @@ pub enum Kind {
         radius: f32,
         #[serde(default)]
         fit: Fit,
+        /// Draws the picture in two colours, dark and light.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        duotone: Option<[String; 2]>,
     },
     /// An arc gauge.
     Ring {
@@ -344,6 +517,11 @@ pub enum Kind {
         fill: Option<Paint>,
         #[serde(default = "line_width")]
         width: f32,
+        #[serde(default)]
+        style: GraphStyle,
+        /// How many of the latest readings are shown.
+        #[serde(default = "history")]
+        points: u32,
     },
     /// Bars that move with what the system plays.
     Spectrum {
@@ -358,6 +536,16 @@ pub enum Kind {
         /// Grow from the middle both ways.
         #[serde(default)]
         mirror: bool,
+        #[serde(default)]
+        style: SpectrumStyle,
+        /// Height of a lamp of `blocks`, and the width of the line of `wave`.
+        #[serde(default = "segment")]
+        segment: f32,
+        /// Lamps that are off, below a `wave`'s line.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        off: Option<Paint>,
+        #[serde(default)]
+        inner: f32,
     },
     /// The days of a month.
     Calendar {
@@ -374,8 +562,21 @@ pub enum Kind {
         accent_text: Paint,
         #[serde(default = "calendar_size")]
         size: f32,
+        /// `true`, or a condition such as `{settings.sunday}`.
+        #[serde(default, deserialize_with = "text_or_flag")]
+        sunday_first: String,
         #[serde(default)]
-        sunday_first: bool,
+        font: String,
+        #[serde(default)]
+        weight: Weight,
+        #[serde(default)]
+        mark: Mark,
+        /// The row of weekday names.
+        #[serde(default = "yes")]
+        heads: bool,
+        /// Days of the months before and after, drawn when given.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        others: Option<Paint>,
     },
     Button {
         action: Action,
@@ -422,13 +623,65 @@ fn black() -> Paint {
     Paint::Solid("#101216".into())
 }
 
+/// Writes out elements with `"repeat": { "count", "dx", "dy", "turn", "from" }`: copies moved and
+/// turned by a step each, with `{i}` in their texts standing for the copy's number.
+fn repeated(elements: Vec<serde_json::Value>) -> Result<Vec<serde_json::Value>, String> {
+    use serde_json::Value as Json;
+    fn number_in(value: &mut Json, i: i64) {
+        match value {
+            Json::String(text) if text.contains("{i}") => {
+                *text = text.replace("{i}", &i.to_string());
+            }
+            Json::Array(items) => items.iter_mut().for_each(|item| number_in(item, i)),
+            Json::Object(fields) => fields.values_mut().for_each(|item| number_in(item, i)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::with_capacity(elements.len());
+    for mut element in elements {
+        let Some(repeat) = element.as_object_mut().and_then(|e| e.remove("repeat")) else {
+            out.push(element);
+            continue;
+        };
+        let read = |key: &str, or: f64| repeat.get(key).and_then(Json::as_f64).unwrap_or(or);
+        let count = read("count", 1.0) as usize;
+        if count > MAX_ELEMENTS {
+            return Err(format!("more than {MAX_ELEMENTS} elements"));
+        }
+        for k in 0..count {
+            let mut copy = element.clone();
+            let fields = copy.as_object_mut().ok_or("an element is not an object")?;
+            for (key, step) in [("x", "dx"), ("y", "dy")] {
+                let at = fields.get(key).and_then(Json::as_f64).unwrap_or(0.0);
+                fields.insert(key.into(), (at + read(step, 0.0) * k as f64).into());
+            }
+            let turn = read("turn", 0.0);
+            if turn != 0.0 {
+                let at = fields.get("rotate").and_then(Json::as_f64).unwrap_or(0.0);
+                fields.insert("rotate".into(), (at + turn * k as f64).into());
+            }
+            number_in(&mut copy, read("from", 0.0) as i64 + k as i64);
+            out.push(copy);
+        }
+        if out.len() > MAX_ELEMENTS {
+            return Err(format!("more than {MAX_ELEMENTS} elements"));
+        }
+    }
+    Ok(out)
+}
+
 impl Widget {
     /// Reads and checks a `widget.json`.
     ///
     /// # Errors
     /// What is wrong with it, for the person who wrote it.
     pub fn parse(json: &str) -> Result<Self, String> {
-        let widget: Self = serde_json::from_str(json).map_err(|e| e.to_string())?;
+        let mut written: serde_json::Value =
+            serde_json::from_str(json).map_err(|e| e.to_string())?;
+        if let Some(elements) = written.get_mut("elements").and_then(|e| e.as_array_mut()) {
+            *elements = repeated(std::mem::take(elements))?;
+        }
+        let widget: Self = serde_json::from_value(written).map_err(|e| e.to_string())?;
         if widget.name.trim().is_empty() {
             return Err("the widget has no name".into());
         }
@@ -496,5 +749,21 @@ mod tests {
             let error = Widget::parse(json).unwrap_err();
             assert!(error.contains(word), "{json}: {error}");
         }
+    }
+
+    #[test]
+    fn a_repeated_element_is_written_out() {
+        let widget = Widget::parse(
+            r##"{"name":"x","size":[100,10],"elements":[
+            {"type":"text","x":5,"w":10,"h":10,"text":"{time+{i}d:d}","repeat":{"count":3,"dx":20,"from":-1}},
+            {"type":"rect","w":1,"h":1,"repeat":{"count":2,"turn":90}}]}"##,
+        )
+        .unwrap();
+        assert_eq!(widget.elements.len(), 5);
+        assert_eq!(widget.elements[2].x, 45.0);
+        assert!(
+            matches!(&widget.elements[0].kind, Kind::Text { text, .. } if text == "{time+-1d:d}")
+        );
+        assert_eq!(widget.elements[4].rotate.as_deref(), Some("90"));
     }
 }

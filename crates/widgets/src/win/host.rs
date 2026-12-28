@@ -27,11 +27,11 @@ use windows::core::{PCWSTR, w};
 use super::placement::{self, Area};
 use super::preview::pictures;
 use super::render::{Pictures, Renderer, ViewState};
-use super::sources::{Sources, names};
+use super::sources::{Sources, names, set_cities};
 use super::surface::Surface;
 use super::weather;
 use crate::bind;
-use crate::config::{self, Config, Instance, MAX_SCALE, MIN_SCALE, Paths, Place, Places};
+use crate::config::{self, Config, Hover, Instance, MAX_SCALE, MIN_SCALE, Paths, Place, Places};
 use crate::format::{Action, Kind};
 use crate::library::{Entry, Library};
 use crate::value::Values;
@@ -47,6 +47,8 @@ const WM_MOUSE_LEFT: u32 = 0x02A3;
 const TICK: u32 = 200;
 const ANIMATED_TICK: u32 = 33;
 const HIDDEN_TICK: u32 = 1000;
+/// How often the pointer is looked for when a widget gives way to it.
+const HOVER_TICK: u32 = 80;
 
 /// How the host is started.
 #[derive(Debug, Clone)]
@@ -107,6 +109,51 @@ struct Widget {
     scale: f32,
     /// Under a full screen program.
     covered: bool,
+    /// How much of its opacity is shown, less while the pointer is on one that gives way.
+    shown: f32,
+}
+
+impl Widget {
+    /// What `shown` is on its way to.
+    fn goal(&self, pointer: POINT) -> f32 {
+        if self.instance.hover == Hover::Stay {
+            return 1.0;
+        }
+        let here = window_area(self.window);
+        let over = pointer.x >= here.left
+            && pointer.x < here.right
+            && pointer.y >= here.top
+            && pointer.y < here.bottom;
+        match self.instance.hover {
+            Hover::Fade if over => 0.2,
+            Hover::Hide if over => 0.0,
+            _ => 1.0,
+        }
+    }
+
+    fn blend(&self) -> BLENDFUNCTION {
+        BLENDFUNCTION {
+            BlendOp: AC_SRC_OVER as u8,
+            BlendFlags: 0,
+            SourceConstantAlpha: (self.instance.opacity * self.shown * 255.0).round() as u8,
+            AlphaFormat: AC_SRC_ALPHA as u8,
+        }
+    }
+
+    /// Lets the pointer through to what is behind, or not.
+    fn pass_clicks(&self) {
+        let pass =
+            self.instance.click_through || (self.instance.hover == Hover::Hide && self.shown < 0.5);
+        // SAFETY: changing a style of this thread's own window.
+        unsafe {
+            let style = GetWindowLongPtrW(self.window, GWL_EXSTYLE);
+            let bit = WS_EX_TRANSPARENT.0 as isize;
+            let wanted = if pass { style | bit } else { style & !bit };
+            if wanted != style {
+                SetWindowLongPtrW(self.window, GWL_EXSTYLE, wanted);
+            }
+        }
+    }
 }
 
 struct Host {
@@ -164,7 +211,7 @@ fn controller() -> Option<HWND> {
 }
 
 /// When the list of widgets and the user's own widget files were last written.
-type Stamp = (Option<SystemTime>, Option<SystemTime>);
+type Stamp = [Option<SystemTime>; 3];
 
 fn modified(path: &std::path::Path) -> Option<SystemTime> {
     std::fs::metadata(path).and_then(|m| m.modified()).ok()
@@ -420,7 +467,11 @@ impl Host {
             .flatten()
             .filter_map(|folder| modified(&folder.path().join("widget.json")))
             .max();
-        (modified(&self.paths.config), newest)
+        [
+            modified(&self.paths.config),
+            modified(&self.paths.places),
+            newest,
+        ]
     }
 
     fn config(&self) -> Config {
@@ -432,6 +483,7 @@ impl Host {
     /// Makes the windows match the list of shown widgets.
     fn reload(&mut self) {
         self.seen = self.stamp();
+        self.renderer.type_.forget_folders();
         let config = self.config();
         let library = Library::load(&self.paths.folder);
         for broken in &library.broken {
@@ -539,6 +591,7 @@ impl Host {
             state: ViewState::default(),
             scale: 1.0,
             covered: false,
+            shown: 1.0,
         })
     }
 
@@ -621,8 +674,10 @@ impl Host {
         if added && let Err(err) = config::save(&self.paths.places, &places) {
             tracing::warn!("saving widget places: {err}");
         }
+        self.seen = self.stamp();
         for i in 0..self.widgets.len() {
             self.share(i, &screens);
+            self.widgets[i].pass_clicks();
         }
         self.draw_due();
         for widget in &self.widgets {
@@ -667,6 +722,7 @@ impl Host {
         widget
             .instance
             .apply_settings(&widget.entry.widget, &mut values);
+        set_cities(&widget.entry.widget, &mut values);
         values.show_month(widget.state.month_offset);
         if widget.paths.iter().any(|p| p.starts_with("countdown.")) {
             let target = match values.get("settings.date") {
@@ -724,6 +780,9 @@ impl Host {
         {
             widget.surface = Surface::new(width, height).ok();
         }
+        self.renderer
+            .type_
+            .use_folder(widget.entry.folder.as_deref(), &widget.entry.widget.fonts);
         let Some(surface) = &widget.surface else {
             return false;
         };
@@ -748,12 +807,7 @@ impl Host {
                 entry.buttons = shown;
             }
         });
-        let blend = BLENDFUNCTION {
-            BlendOp: AC_SRC_OVER as u8,
-            BlendFlags: 0,
-            SourceConstantAlpha: 255,
-            AlphaFormat: AC_SRC_ALPHA as u8,
-        };
+        let blend = widget.blend();
         let size = surface.size();
         let origin = POINT::default();
         // SAFETY: the surface's DC holds `size` premultiplied pixels for this thread's window.
@@ -817,6 +871,42 @@ impl Host {
         }
     }
 
+    /// Fades the widgets that give way to the pointer; true while one is on its way.
+    fn give_way(&mut self) -> bool {
+        let mut pointer = POINT::default();
+        // SAFETY: an out parameter.
+        unsafe {
+            let _ = GetCursorPos(&mut pointer);
+        }
+        let mut moving = false;
+        for widget in &mut self.widgets {
+            let goal = widget.goal(pointer);
+            if widget.covered || (widget.shown - goal).abs() < 0.01 {
+                continue;
+            }
+            let step = (goal - widget.shown).clamp(-0.2, 0.2);
+            widget.shown += step;
+            moving = true;
+            let blend = widget.blend();
+            // SAFETY: changes only how solid this thread's own window is.
+            unsafe {
+                let _ = UpdateLayeredWindow(
+                    widget.window,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    COLORREF(0),
+                    Some(&blend),
+                    ULW_ALPHA,
+                );
+            }
+            widget.pass_clicks();
+        }
+        moving
+    }
+
     fn tick(&mut self) {
         if self.deadline.is_some_and(|at| Instant::now() >= at) {
             // SAFETY: ends this thread's message loop.
@@ -840,13 +930,17 @@ impl Host {
             if changed.readings {
                 self.draw_due();
             } else if changed.sound {
-                self.draw(|widget| widget.paths.contains("audio.spectrum"));
+                self.draw(|widget| widget.paths.iter().any(|p| p.starts_with("audio.")));
             }
         }
+        let gives_way = !hidden && self.widgets.iter().any(|w| w.instance.hover != Hover::Stay);
+        let fading = gives_way && self.give_way();
         let interval = if hidden {
             HIDDEN_TICK
-        } else if self.sources.animates() {
+        } else if self.sources.animates() || fading {
             ANIMATED_TICK
+        } else if gives_way {
+            HOVER_TICK
         } else {
             TICK
         };
@@ -946,6 +1040,7 @@ impl Host {
         if let Err(err) = config::save(&self.paths.places, &places) {
             tracing::warn!("saving widget places: {err}");
         }
+        self.seen = self.stamp();
         // Moved to a monitor of another scale, it is sized again.
         let scale = monitor.scale * self.widgets[i].instance.scale;
         if (scale - self.widgets[i].scale).abs() > f32::EPSILON {
@@ -1405,7 +1500,7 @@ pub fn run(options: Options) -> Result<(), String> {
         sources: Sources::default(),
         values: Values::default(),
         widgets: Vec::new(),
-        seen: (None, None),
+        seen: [None; 3],
         rebuild: None,
         checked: Instant::now(),
         interval: 0,
@@ -1414,6 +1509,7 @@ pub fn run(options: Options) -> Result<(), String> {
             .map(|s| Instant::now() + Duration::from_secs(s)),
     };
     host.values.names = names();
+    host.values.language.clone_from(&host.language);
     host.reload();
     host.check_covered();
     HOST.with_borrow_mut(|slot| *slot = Some(host));

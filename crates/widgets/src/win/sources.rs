@@ -19,9 +19,13 @@ use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
 use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows::Win32::System::SystemInformation::{
-    GetLocalTime, GetTickCount64, GlobalMemoryStatusEx, MEMORYSTATUSEX,
+    GetLocalTime, GetSystemTime, GetTickCount64, GlobalMemoryStatusEx, MEMORYSTATUSEX,
 };
 use windows::Win32::System::Threading::GetSystemTimes;
+use windows::Win32::System::Time::{
+    DYNAMIC_TIME_ZONE_INFORMATION, EnumDynamicTimeZoneInformation,
+    SystemTimeToTzSpecificLocalTimeEx,
+};
 use windows::core::PCWSTR;
 
 use super::gpu::Gpu;
@@ -75,7 +79,10 @@ pub fn names() -> Names {
 #[must_use]
 pub fn local_time() -> Clock {
     // SAFETY: a plain read of the system clock.
-    let t = unsafe { GetLocalTime() };
+    clock_from(unsafe { GetLocalTime() })
+}
+
+fn clock_from(t: windows::Win32::Foundation::SYSTEMTIME) -> Clock {
     Clock {
         year: t.wYear,
         month: t.wMonth as u8,
@@ -85,6 +92,55 @@ pub fn local_time() -> Clock {
         hour: t.wHour as u8,
         minute: t.wMinute as u8,
         second: t.wSecond as u8,
+    }
+}
+
+/// The time in a city of `cities`, by Windows' own rules for its zone.
+#[must_use]
+pub fn city_time(city: &str) -> Option<Clock> {
+    thread_local! {
+        static ZONES: std::cell::RefCell<std::collections::HashMap<&'static str, DYNAMIC_TIME_ZONE_INFORMATION>> =
+            std::cell::RefCell::default();
+    }
+    let key = crate::cities::zone(city)?;
+    let zone = ZONES.with_borrow_mut(|zones| {
+        if let Some(zone) = zones.get(key) {
+            return Some(*zone);
+        }
+        let wanted: Vec<u16> = key.encode_utf16().collect();
+        let found = (0..400).map_while(|index| {
+            let mut zone = DYNAMIC_TIME_ZONE_INFORMATION::default();
+            // SAFETY: an out parameter of the right type; past the last index it reports so.
+            (unsafe { EnumDynamicTimeZoneInformation(index, &mut zone) } == 0).then_some(zone)
+        });
+        let zone = found.into_iter().find(|zone| {
+            let name = &zone.TimeZoneKeyName;
+            let length = name.iter().position(|c| *c == 0).unwrap_or(name.len());
+            name[..length] == wanted[..]
+        })?;
+        zones.insert(key, zone);
+        Some(zone)
+    })?;
+    let mut there = windows::Win32::Foundation::SYSTEMTIME::default();
+    // SAFETY: a zone Windows gave, its own clock and an out parameter.
+    unsafe {
+        SystemTimeToTzSpecificLocalTimeEx(Some(&zone), &GetSystemTime(), &mut there).ok()?;
+    }
+    Some(clock_from(there))
+}
+
+/// Sets the clocks of the cities a widget's settings name.
+pub fn set_cities(widget: &crate::format::Widget, values: &mut Values) {
+    for setting in &widget.settings {
+        if !matches!(setting.kind, crate::format::SettingKind::City { .. }) {
+            continue;
+        }
+        let Some(Value::Text(city)) = values.get(&format!("settings.{}", setting.key)) else {
+            continue;
+        };
+        if let Some(clock) = city_time(&city) {
+            values.clocks.insert(setting.key.clone(), clock);
+        }
     }
 }
 
@@ -159,6 +215,8 @@ pub struct Sources {
     last_disk: Option<Instant>,
     last_gpu: Option<Instant>,
     heard: Option<Instant>,
+    /// Loudness left and right, as shown.
+    needles: [f32; 2],
 }
 
 impl Default for Sources {
@@ -176,6 +234,7 @@ impl Default for Sources {
             last_disk: None,
             last_gpu: None,
             heard: None,
+            needles: [0.0; 2],
         }
     }
 }
@@ -276,6 +335,32 @@ impl Sources {
                     .iter()
                     .zip(&values.spectrum)
                     .any(|(a, b)| (a - b).abs() > 0.004);
+            // As a needle moves: up at once, down slowly.
+            let loud = |bands: &[f32]| {
+                let sum: f32 = bands.iter().map(|v| v.min(1.0)).sum();
+                (sum / bands.len().max(1) as f32 * 260.0).min(100.0)
+            };
+            let sides = [
+                ("audio.left", loud(&snapshot.left_64)),
+                ("audio.right", loud(&snapshot.right_64)),
+            ];
+            for ((key, now), held) in sides.into_iter().zip(&mut self.needles) {
+                let before = *held;
+                *held = if now > *held {
+                    now
+                } else {
+                    *held * 0.86 + now * 0.14
+                };
+                if *held < 0.2 {
+                    *held = 0.0;
+                }
+                sound |= (before - *held).abs() > 0.3;
+                values.number(key, f64::from(held.round()));
+            }
+            values.number(
+                "audio.level",
+                f64::from(((self.needles[0] + self.needles[1]) / 2.0).round()),
+            );
             if sound {
                 values.spectrum = spectrum;
             }
@@ -483,5 +568,8 @@ mod tests {
         assert!(values.clock.year >= 2026);
         assert!(!names().months[0].is_empty());
         assert!(!user_language().is_empty());
+        for (city, _) in crate::cities::CITIES {
+            assert!(city_time(city).is_some(), "{city}");
+        }
     }
 }

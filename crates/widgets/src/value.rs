@@ -118,7 +118,60 @@ pub fn weekday_of(year: i32, month: u32, day: u32) -> u32 {
     (sunday_first as u32 + 6) % 7
 }
 
+/// The date `number` days from 1970-01-01.
+fn date_of(number: i64) -> (i32, u32, u32) {
+    let shifted = number + 719_468;
+    let era = shifted.div_euclid(146_097);
+    let of_era = shifted.rem_euclid(146_097);
+    let year = (of_era - of_era / 1460 + of_era / 36_524 - of_era / 146_096) / 365;
+    let of_year = of_era - (365 * year + year / 4 - year / 100);
+    let from_march = (5 * of_year + 2) / 153;
+    let day = (of_year - (153 * from_march + 2) / 5 + 1) as u32;
+    let month = if from_march < 10 {
+        from_march + 3
+    } else {
+        from_march - 9
+    } as u32;
+    (
+        (year + era * 400) as i32 + i32::from(month <= 2),
+        month,
+        day,
+    )
+}
+
 impl Clock {
+    /// The same time `days` later, or earlier when negative.
+    #[must_use]
+    pub fn moved(&self, days: i32) -> Self {
+        let number = day_number(
+            i32::from(self.year),
+            u32::from(self.month),
+            u32::from(self.day),
+        ) + i64::from(days.clamp(-4000, 4000));
+        let (year, month, day) = date_of(number);
+        Self {
+            year: u16::try_from(year).unwrap_or(self.year),
+            month: month as u8,
+            day: day as u8,
+            weekday: weekday_of(year, month, day) as u8,
+            ..*self
+        }
+    }
+
+    /// How far the moon is through its month: 0 new, 0.5 full. Good to about half a day.
+    fn moon(&self) -> f64 {
+        const MONTH: f64 = 29.530_588_853;
+        // The new moon of 2000-01-06, 18:14.
+        let since = day_number(
+            i32::from(self.year),
+            u32::from(self.month),
+            u32::from(self.day),
+        ) as f64
+            + f64::from(self.hour) / 24.0
+            - 10_962.76;
+        (since / MONTH).rem_euclid(1.0)
+    }
+
     /// Writes the time in `pattern`: `HH H hh h mm ss tt dddd ddd dd d MMMM MMM MM M yyyy yy`,
     /// other characters as they are and text in `'quotes'` untouched.
     #[must_use]
@@ -178,6 +231,9 @@ impl Clock {
             "minute" => m,
             "second" => s,
             "day" => f64::from(self.day),
+            "weekday" => f64::from(self.weekday),
+            "moonPhase" => self.moon(),
+            "moonLight" => (1.0 - (self.moon() * std::f64::consts::TAU).cos()) * 50.0,
             "month" => f64::from(self.month),
             "year" => f64::from(self.year),
             "hourAngle" => (h % 12.0) * 30.0 + m * 0.5,
@@ -212,6 +268,10 @@ pub struct Values {
     history: BTreeMap<String, VecDeque<f32>>,
     /// Loudness of the bands of what plays, low to high, 0 to about 1.
     pub spectrum: Vec<f32>,
+    /// Times of the cities a widget's settings name, by the setting's key.
+    pub clocks: BTreeMap<String, Clock>,
+    /// The app's language, for `word.*`.
+    pub language: String,
     /// Cover of the song that plays.
     pub cover: Option<Arc<Picture>>,
 }
@@ -248,8 +308,28 @@ impl Values {
         if let Some(value) = self.fields.get(path) {
             return Some(value.clone());
         }
-        let field = path.strip_prefix("time.")?;
-        self.clock.field(field).map(Value::Number)
+        let (clock, field) = path.split_once('.')?;
+        if clock == "word" {
+            return crate::words::word(&self.language, field).map(|w| Value::Text(w.into()));
+        }
+        self.clock_of(clock)?.field(field).map(Value::Number)
+    }
+
+    /// The clock a path names: `time`, `time+2d` (two days on), `week+0` (this week's Monday),
+    /// or a city setting's key.
+    #[must_use]
+    pub fn clock_of(&self, path: &str) -> Option<Clock> {
+        if path == "time" {
+            return Some(self.clock);
+        }
+        if let Some(days) = path.strip_prefix("time+").and_then(|d| d.strip_suffix('d')) {
+            return days.parse().ok().map(|days| self.clock.moved(days));
+        }
+        if let Some(day) = path.strip_prefix("week+") {
+            let day: i32 = day.parse().ok()?;
+            return Some(self.clock.moved(day - i32::from(self.clock.weekday)));
+        }
+        self.clocks.get(path).copied()
     }
 
     /// The month a calendar shows, `offset` months from this one.
@@ -377,5 +457,43 @@ mod tests {
             values.get("calendar.month"),
             Some(Value::Text("January".into()))
         );
+    }
+
+    #[test]
+    fn moved_days_weeks_and_the_moon() {
+        let mut values = Values {
+            clock: Clock {
+                year: 2026,
+                month: 12,
+                day: 30,
+                weekday: 2,
+                hour: 9,
+                ..Clock::default()
+            },
+            ..Values::default()
+        };
+        let written =
+            |path: &str, v: &Values| v.clock_of(path).unwrap().format("d.M.yyyy ddd", &v.names);
+        assert_eq!(written("time+3d", &values), "2.1.2027 Sat");
+        assert_eq!(written("time+-30d", &values), "30.11.2026 Mon");
+        assert_eq!(written("week+0", &values), "28.12.2026 Mon");
+        assert_eq!(written("week+6", &values), "3.1.2027 Sun");
+        values.clocks.insert(
+            "zone1".into(),
+            Clock {
+                hour: 18,
+                ..values.clock
+            },
+        );
+        assert_eq!(values.get("zone1.hour"), Some(Value::Number(18.0)));
+        assert!(values.clock_of("time+xd").is_none());
+        // Full on 2026-12-24, new on 2027-01-07.
+        let full = Clock {
+            day: 24,
+            hour: 1,
+            ..values.clock
+        }
+        .moon();
+        assert!((full - 0.5).abs() < 0.04, "{full}");
     }
 }

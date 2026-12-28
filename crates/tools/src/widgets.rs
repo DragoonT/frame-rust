@@ -36,11 +36,14 @@ pub(crate) fn cmd_widgets(args: &[String]) -> Result<(), String> {
     })
 }
 
-/// `render-widget <id>... --out <png> [--scale N] [--folder <dir>] [--idle]`: draws one widget, or several
+/// `render-widget <id>... --out <png> [--scale N] [--folder <dir>] [--idle]
+/// [--language tr] [--set key=value]... [--on <picture>]`: draws one widget, or several
 /// side by side on a wallpaper-like background.
 pub(crate) fn cmd_render_widget(args: &[String]) -> Result<(), String> {
     let mut ids = Vec::new();
     let (mut out, mut scale, mut folder, mut idle) = (None, 2.0f32, None, false);
+    let (mut language, mut backdrop) = (sources::user_language(), None);
+    let mut instance = Instance::default();
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         let mut value = || rest.next().ok_or_else(|| format!("{arg} needs a value"));
@@ -49,6 +52,13 @@ pub(crate) fn cmd_render_widget(args: &[String]) -> Result<(), String> {
             "--scale" => scale = value()?.parse().map_err(|_| "--scale needs a number")?,
             "--folder" => folder = Some(PathBuf::from(value()?)),
             "--idle" => idle = true,
+            "--language" => language = value()?.clone(),
+            "--on" => backdrop = Some(PathBuf::from(value()?)),
+            "--set" => {
+                let (key, chosen) = value()?.split_once('=').ok_or("--set needs key=value")?;
+                let chosen = serde_json::from_str(chosen).unwrap_or_else(|_| chosen.into());
+                instance.settings.insert(key.to_string(), chosen);
+            }
             _ => ids.push(arg.clone()),
         }
     }
@@ -70,51 +80,66 @@ pub(crate) fn cmd_render_widget(args: &[String]) -> Result<(), String> {
         let picture = preview::draw(
             &mut renderer,
             entry,
-            &Instance::default(),
+            &instance,
             scale.clamp(0.25, 4.0),
             idle,
+            &language,
         )?;
         drawn.push(picture);
     }
-    let sheet = sheet(&drawn);
+    let sheet = sheet(&drawn, backdrop.as_deref())?;
     sheet.save(&out).map_err(|e| e.to_string())?;
     println!("{} widget(s) drawn to {}", drawn.len(), out.display());
     Ok(())
 }
 
-/// The pictures in rows on a dim gradient, so that translucent cards can be judged.
-fn sheet(pictures: &[image::RgbaImage]) -> image::RgbaImage {
-    const MARGIN: u32 = 24;
-    let width = pictures
+/// The pictures in rows on `backdrop`, or on a plain mid grey that flatters nothing.
+fn sheet(
+    pictures: &[image::RgbaImage],
+    backdrop: Option<&Path>,
+) -> Result<image::RgbaImage, String> {
+    const MARGIN: u32 = 40;
+    let widest = pictures
         .iter()
         .map(image::RgbaImage::width)
         .max()
         .unwrap_or(1);
-    let row_width = (width + MARGIN) * (pictures.len().min(3) as u32) + MARGIN;
+    let limit = (widest + 2 * MARGIN).max(1900);
     let mut positions = Vec::new();
-    let (mut x, mut y, mut row_height) = (MARGIN, MARGIN, 0);
+    let (mut x, mut y, mut row_height, mut used) = (MARGIN, MARGIN, 0, 0);
     for picture in pictures {
-        if x + picture.width() + MARGIN > row_width.max(width + 2 * MARGIN) {
+        if x > MARGIN && x + picture.width() + MARGIN > limit {
             x = MARGIN;
             y += row_height + MARGIN;
             row_height = 0;
         }
         positions.push((x, y));
         x += picture.width() + MARGIN;
+        used = used.max(x);
         row_height = row_height.max(picture.height());
     }
-    let size = (row_width.max(width + 2 * MARGIN), y + row_height + MARGIN);
-    let mut sheet = image::RgbaImage::from_fn(size.0, size.1, |px, py| {
-        let (fx, fy) = (px as f32 / size.0 as f32, py as f32 / size.1 as f32);
-        image::Rgba([
-            (34.0 + 50.0 * fx) as u8,
-            (44.0 + 30.0 * fy) as u8,
-            (66.0 + 60.0 * (1.0 - fx)) as u8,
-            255,
-        ])
-    });
+    let (width, height) = (used, y + row_height + MARGIN);
+    let mut sheet = match backdrop {
+        Some(path) => {
+            let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+            let photo = frame_widgets::library::decode_picture(&bytes)?;
+            let photo = image::RgbaImage::from_raw(photo.width, photo.height, photo.rgba)
+                .ok_or("the backdrop is damaged")?;
+            let scale =
+                (width as f32 / photo.width() as f32).max(height as f32 / photo.height() as f32);
+            let (w, h) = (
+                (photo.width() as f32 * scale).ceil() as u32,
+                (photo.height() as f32 * scale).ceil() as u32,
+            );
+            let photo =
+                image::imageops::resize(&photo, w, h, image::imageops::FilterType::Triangle);
+            image::imageops::crop_imm(&photo, (w - width) / 2, (h - height) / 2, width, height)
+                .to_image()
+        }
+        None => image::RgbaImage::from_pixel(width, height, image::Rgba([92, 96, 102, 255])),
+    };
     for (picture, (x, y)) in pictures.iter().zip(positions) {
         image::imageops::overlay(&mut sheet, picture, i64::from(x), i64::from(y));
     }
-    sheet
+    Ok(sheet)
 }

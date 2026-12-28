@@ -12,6 +12,18 @@ use crate::value::{Value, Values};
 pub const MIN_SCALE: f32 = 0.5;
 pub const MAX_SCALE: f32 = 3.0;
 
+/// What a widget does under the pointer.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Hover {
+    #[default]
+    Stay,
+    /// Turns faint, to see what is behind.
+    Fade,
+    /// Goes away, and lets clicks through.
+    Hide,
+}
+
 /// One widget on the desktop.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -28,6 +40,11 @@ pub struct Instance {
     /// Above other windows.
     pub topmost: bool,
     pub enabled: bool,
+    /// 0.1 to 1.
+    pub opacity: f32,
+    /// Clicks go to what is behind.
+    pub click_through: bool,
+    pub hover: Hover,
 }
 
 impl Default for Instance {
@@ -40,6 +57,9 @@ impl Default for Instance {
             locked: false,
             topmost: false,
             enabled: true,
+            opacity: 1.0,
+            click_through: false,
+            hover: Hover::Stay,
         }
     }
 }
@@ -72,6 +92,7 @@ impl Instance {
                 ),
                 SettingKind::Color { default }
                 | SettingKind::Text { default }
+                | SettingKind::City { default }
                 | SettingKind::Font { default } => Value::Text(
                     chosen
                         .and_then(serde_json::Value::as_str)
@@ -107,11 +128,26 @@ pub struct Places {
     pub places: BTreeMap<String, Place>,
 }
 
+/// A desktop the user saved under a name.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Layout {
+    pub instances: Vec<Instance>,
+    pub places: BTreeMap<String, Place>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Layouts {
+    pub layouts: BTreeMap<String, Layout>,
+}
+
 /// The files of the widgets in the app's data folder.
 #[derive(Debug, Clone)]
 pub struct Paths {
     pub config: PathBuf,
     pub places: PathBuf,
+    pub layouts: PathBuf,
     /// The user's own widgets.
     pub folder: PathBuf,
 }
@@ -122,6 +158,7 @@ impl Paths {
         Self {
             config: data.join("widgets.json"),
             places: data.join("widget-places.json"),
+            layouts: data.join("widget-layouts.json"),
             folder: data.join("widgets"),
         }
     }
@@ -163,6 +200,11 @@ impl Config {
         for instance in &mut self.instances {
             instance.scale = if instance.scale.is_finite() {
                 instance.scale.clamp(MIN_SCALE, MAX_SCALE)
+            } else {
+                1.0
+            };
+            instance.opacity = if instance.opacity.is_finite() {
+                instance.opacity.clamp(0.1, 1.0)
             } else {
                 1.0
             };

@@ -58,23 +58,37 @@ pub fn sample_values() -> Values {
             (0.85 - i / 110.0) * (0.55 + 0.45 * (i * 0.55).sin().abs())
         })
         .collect();
-    values.number("weather.temperature", -2.0);
-    values.number("weather.feels", -6.0);
-    values.number("weather.high", 3.0);
-    values.number("weather.low", -4.0);
-    values.number("weather.humidity", 78.0);
-    values.number("weather.wind", 14.0);
-    values.number("weather.uv", 2.0);
-    values.text("weather.condition", "Cloudy");
-    values.text("weather.icon", "cloudy");
-    values.text("weather.city", "Istanbul");
-    values.flag("weather.ready", true);
-    for name in [
-        "sun", "moon", "partly", "cloudy", "fog", "rain", "snow", "storm",
-    ] {
-        values.flag(&format!("weather.is.{name}"), name == "cloudy");
-    }
+    values.number("audio.left", 62.0);
+    values.number("audio.right", 48.0);
+    values.number("audio.level", 55.0);
     values
+}
+
+/// The weather of the same moment, in the units and words asked for.
+fn sample_weather(values: &mut Values, city: &str, imperial: bool) {
+    let reading = super::weather::Reading {
+        city: city.to_string(),
+        temperature: 7.0,
+        feels: 4.0,
+        humidity: 71.0,
+        wind: 14.0,
+        uv: 2.0,
+        code: 2,
+        is_day: true,
+        high: 11.0,
+        low: 3.0,
+        sunrise: 8 * 60 + 21,
+        sunset: 17 * 60 + 40,
+        days: vec![
+            (2, 11.0, 3.0),
+            (61, 9.0, 5.0),
+            (3, 8.0, 2.0),
+            (71, 2.0, -3.0),
+            (0, 4.0, -4.0),
+            (1, 7.0, 0.0),
+        ],
+    };
+    super::weather::write(Some(&reading), imperial, values);
 }
 
 /// The same moment with nothing playing, no weather yet and no battery: how a widget looks
@@ -154,6 +168,7 @@ pub fn draw(
     instance: &Instance,
     scale: f32,
     idle: bool,
+    language: &str,
 ) -> Result<image::RgbaImage, String> {
     let [width, height] = entry.widget.size;
     let surface = Surface::new(
@@ -162,7 +177,20 @@ pub fn draw(
     )
     .map_err(|e| e.to_string())?;
     let mut values = sample_values();
+    values.language = language.to_string();
     instance.apply_settings(&entry.widget, &mut values);
+    super::sources::set_cities(&entry.widget, &mut values);
+    let text = |values: &Values, key: &str| match values.get(key) {
+        Some(crate::value::Value::Text(text)) => text,
+        _ => String::new(),
+    };
+    let city = text(&values, "settings.city");
+    let imperial = text(&values, "settings.units") == "imperial";
+    let city = if city.is_empty() { "Istanbul" } else { &city };
+    sample_weather(&mut values, city, imperial);
+    renderer
+        .type_
+        .use_folder(entry.folder.as_deref(), &entry.widget.fonts);
     if idle {
         quiet(&mut values);
     }

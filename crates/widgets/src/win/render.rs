@@ -6,20 +6,24 @@ use std::sync::Arc;
 use windows::Win32::Foundation::{LPARAM, RECT};
 use windows::Win32::Globalization::{LCMAP_LINGUISTIC_CASING, LCMAP_UPPERCASE, LCMapStringEx};
 use windows::Win32::Graphics::Direct2D::Common::{
-    D2D_RECT_F, D2D_SIZE_F, D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F,
-    D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_BEGIN_HOLLOW, D2D1_FIGURE_END_CLOSED,
-    D2D1_FIGURE_END_OPEN, D2D1_GRADIENT_STOP, D2D1_PIXEL_FORMAT,
+    D2D_RECT_F, D2D_SIZE_F, D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_BEZIER_SEGMENT,
+    D2D1_COLOR_F, D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_BEGIN_HOLLOW, D2D1_FIGURE_END_CLOSED,
+    D2D1_FIGURE_END_OPEN, D2D1_FILL_MODE_ALTERNATE, D2D1_GRADIENT_STOP, D2D1_PIXEL_FORMAT,
 };
 use windows::Win32::Graphics::Direct2D::*;
-use windows::Win32::Graphics::DirectWrite::*;
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
-use windows::core::{Interface, PCWSTR, Result, w};
+use windows::core::{Interface, PCWSTR, Result};
 use windows_numerics::{Matrix3x2, Vector2};
 
 use super::glyphs;
 use super::surface::Surface;
+use super::text::{Style, Typesetter, without_marks};
 use crate::bind;
-use crate::format::{Align, Element, Fit, Icon, Kind, Paint, VerticalAlign, Weight, Widget};
+use crate::format::{
+    Align, Element, Fit, GraphStyle, Icon, Kind, Mark, Paint, SpectrumStyle, Weight, Widget,
+};
+use crate::path::{self, Step};
+use crate::symbols;
 use crate::value::{Picture, Values, days_in_month, weekday_of};
 
 /// What is drawn that is not part of the widget or its data.
@@ -36,9 +40,11 @@ pub type Pictures = HashMap<String, Arc<Picture>>;
 
 pub struct Renderer {
     factory: ID2D1Factory,
-    write: IDWriteFactory,
+    pub type_: Typesetter,
     target: ID2D1DCRenderTarget,
     bitmaps: HashMap<usize, (Arc<Picture>, ID2D1Bitmap)>,
+    /// Covers in two colours, by the cover and the colours.
+    duotones: HashMap<(usize, String), Arc<Picture>>,
 }
 
 fn point(x: f32, y: f32) -> Vector2 {
@@ -99,7 +105,6 @@ impl Renderer {
         // SAFETY: plain factory creation; the render target draws into DCs bound before use.
         unsafe {
             let factory: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
-            let write: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
             let properties = D2D1_RENDER_TARGET_PROPERTIES {
                 r#type: D2D1_RENDER_TARGET_TYPE_SOFTWARE,
                 pixelFormat: D2D1_PIXEL_FORMAT {
@@ -111,9 +116,10 @@ impl Renderer {
             let target = factory.CreateDCRenderTarget(&properties)?;
             Ok(Self {
                 factory,
-                write,
+                type_: Typesetter::new()?,
                 target,
                 bitmaps: HashMap::new(),
+                duotones: HashMap::new(),
             })
         }
     }
@@ -169,9 +175,9 @@ impl Renderer {
         }
     }
 
-    /// Turns the target for a rotated element.
+    /// Turns and moves the target for an element.
     fn place(&self, element: &Element, values: &Values) {
-        let transform = match &element.rotate {
+        let mut transform = match &element.rotate {
             Some(angle) => {
                 let [px, py] = element
                     .pivot
@@ -180,6 +186,13 @@ impl Renderer {
             }
             None => Matrix3x2::identity(),
         };
+        if let Some([right, down]) = &element.shift {
+            transform = transform
+                * Matrix3x2::translation(
+                    bind::value(right, values) as f32,
+                    bind::value(down, values) as f32,
+                );
+        }
         // SAFETY: a plain state change between BeginDraw and EndDraw.
         unsafe { self.target.SetTransform(&transform) };
     }
@@ -207,41 +220,114 @@ impl Renderer {
         values: &Values,
         opacity: f32,
     ) -> Result<ID2D1Brush> {
-        match paint {
-            Paint::Solid(color) => self.solid(self.color(color, values, opacity)),
-            Paint::Gradient { from, to, angle } => {
-                let stops = [
-                    D2D1_GRADIENT_STOP {
-                        position: 0.0,
-                        color: self.color(from, values, opacity),
-                    },
-                    D2D1_GRADIENT_STOP {
-                        position: 1.0,
-                        color: self.color(to, values, opacity),
-                    },
-                ];
-                // The line of the gradient runs through the middle, long enough to reach the
-                // corners.
-                let (sin, cos) = angle.to_radians().sin_cos();
-                let (w, h) = (area.right - area.left, area.bottom - area.top);
-                let half = (w * cos.abs() + h * sin.abs()) / 2.0;
-                let (cx, cy) = (area.left + w / 2.0, area.top + h / 2.0);
-                let properties = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
-                    startPoint: point(cx - cos * half, cy - sin * half),
-                    endPoint: point(cx + cos * half, cy + sin * half),
+        let ends;
+        let (stops, angle, radial): (&[(f32, String)], f32, bool) = match paint {
+            Paint::Solid(color) => return self.solid(self.color(color, values, opacity)),
+            Paint::Gradient {
+                from,
+                to,
+                angle,
+                radial,
+            } => {
+                ends = [(0.0, from.clone()), (1.0, to.clone())];
+                (&ends, *angle, *radial)
+            }
+            Paint::Stops {
+                stops,
+                angle,
+                radial,
+            } => (stops, *angle, *radial),
+        };
+        let stops: Vec<D2D1_GRADIENT_STOP> = stops
+            .iter()
+            .map(|(position, color)| D2D1_GRADIENT_STOP {
+                position: position.clamp(0.0, 1.0),
+                color: self.color(color, values, opacity),
+            })
+            .collect();
+        if stops.is_empty() {
+            return self.solid(D2D1_COLOR_F::default());
+        }
+        let (w, h) = (area.right - area.left, area.bottom - area.top);
+        let (cx, cy) = (area.left + w / 2.0, area.top + h / 2.0);
+        // SAFETY: creating a gradient on the render target from the stops above.
+        unsafe {
+            let collection = self.target.CreateGradientStopCollection(
+                &stops,
+                D2D1_GAMMA_2_2,
+                D2D1_EXTEND_MODE_CLAMP,
+            )?;
+            if radial {
+                let properties = D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES {
+                    center: point(cx, cy),
+                    radiusX: (w / 2.0).max(0.1),
+                    radiusY: (h / 2.0).max(0.1),
+                    ..Default::default()
                 };
-                // SAFETY: creating a gradient on the render target from two stops.
-                unsafe {
-                    let collection = self.target.CreateGradientStopCollection(
-                        &stops,
-                        D2D1_GAMMA_2_2,
-                        D2D1_EXTEND_MODE_CLAMP,
-                    )?;
-                    self.target
-                        .CreateLinearGradientBrush(&properties, None, &collection)?
-                        .cast()
+                return self
+                    .target
+                    .CreateRadialGradientBrush(&properties, None, &collection)?
+                    .cast();
+            }
+            // The line of the gradient runs through the middle, long enough to reach the
+            // corners.
+            let (sin, cos) = angle.to_radians().sin_cos();
+            let half = (w * cos.abs() + h * sin.abs()) / 2.0;
+            let properties = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+                startPoint: point(cx - cos * half, cy - sin * half),
+                endPoint: point(cx + cos * half, cy + sin * half),
+            };
+            self.target
+                .CreateLinearGradientBrush(&properties, None, &collection)?
+                .cast()
+        }
+    }
+
+    /// The geometry of path data, scaled and moved.
+    fn drawing(&self, data: &str, scale: [f32; 2], at: [f32; 2]) -> Result<ID2D1PathGeometry> {
+        let to = |[x, y]: [f32; 2]| point(at[0] + x * scale[0], at[1] + y * scale[1]);
+        // SAFETY: the sink is filled and closed before the geometry is used; a figure is begun
+        // before every line and ended before the next.
+        unsafe {
+            let geometry = self.factory.CreatePathGeometry()?;
+            let sink = geometry.Open()?;
+            sink.SetFillMode(D2D1_FILL_MODE_ALTERNATE);
+            let (mut open, mut start) = (false, [0.0; 2]);
+            for step in path::parse(data) {
+                if let Step::Move(p) = step {
+                    if open {
+                        sink.EndFigure(D2D1_FIGURE_END_OPEN);
+                    }
+                    open = false;
+                    start = p;
+                    continue;
+                }
+                if step == Step::Close {
+                    if open {
+                        sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+                    }
+                    open = false;
+                    continue;
+                }
+                if !open {
+                    sink.BeginFigure(to(start), D2D1_FIGURE_BEGIN_FILLED);
+                    open = true;
+                }
+                match step {
+                    Step::Line(p) => sink.AddLine(to(p)),
+                    Step::Curve(a, b, p) => sink.AddBezier(&D2D1_BEZIER_SEGMENT {
+                        point1: to(a),
+                        point2: to(b),
+                        point3: to(p),
+                    }),
+                    Step::Move(_) | Step::Close => {}
                 }
             }
+            if open {
+                sink.EndFigure(D2D1_FIGURE_END_OPEN);
+            }
+            sink.Close()?;
+            Ok(geometry)
         }
     }
 
@@ -364,8 +450,31 @@ impl Renderer {
                 radius,
                 stroke,
                 stroke_width,
+                dash,
+                shadow,
+                shadow_size,
             } => {
                 let shape = rounded(area, *radius);
+                if let Some(shadow) = shadow {
+                    // Many faint boxes, one inside the other, fall off like a blur.
+                    let steps = (shadow_size.clamp(1.0, 60.0) / 1.5).ceil();
+                    let brush = self.brush(shadow, area, values, opacity * 1.6 / steps)?;
+                    for i in 0..steps as u32 {
+                        let grown = shadow_size * (1.0 - i as f32 / steps);
+                        let below = shadow_size * 0.35;
+                        let outer = rect(
+                            x - grown,
+                            y - grown + below,
+                            w + grown * 2.0,
+                            h + grown * 2.0,
+                        );
+                        // SAFETY: drawing on the bound target.
+                        unsafe {
+                            self.target
+                                .FillRoundedRectangle(&rounded(outer, radius + grown), &brush);
+                        }
+                    }
+                }
                 if let Some(fill) = fill {
                     let brush = self.brush(fill, area, values, opacity)?;
                     // SAFETY: drawing on the bound target.
@@ -376,14 +485,117 @@ impl Renderer {
                     // Inside the box, so that a border is not cut off at the widget's edge.
                     let half = stroke_width / 2.0;
                     let inner = rect(x + half, y + half, w - stroke_width, h - stroke_width);
+                    let style = dash.map(|d| self.dashed(*stroke_width, d)).transpose()?;
                     // SAFETY: drawing on the bound target.
                     unsafe {
                         self.target.DrawRoundedRectangle(
                             &rounded(inner, radius - half),
                             &brush,
                             *stroke_width,
-                            None,
+                            style.as_ref(),
                         );
+                    }
+                }
+            }
+            Kind::Path {
+                d,
+                view,
+                fill,
+                stroke,
+                stroke_width,
+            } => {
+                let scale = view.map_or([1.0; 2], |[vw, vh]| [w / vw.max(0.01), h / vh.max(0.01)]);
+                let shape = self.drawing(d, scale, [x, y])?;
+                if let Some(fill) = fill {
+                    let brush = self.brush(fill, area, values, opacity)?;
+                    // SAFETY: drawing on the bound target.
+                    unsafe { self.target.FillGeometry(&shape, &brush, None) };
+                }
+                if let Some(stroke) = stroke {
+                    let brush = self.brush(stroke, area, values, opacity)?;
+                    let style = self.round_stroke()?;
+                    // SAFETY: drawing on the bound target.
+                    unsafe {
+                        self.target
+                            .DrawGeometry(&shape, &brush, *stroke_width, &style);
+                    }
+                }
+            }
+            Kind::Symbol {
+                name,
+                color,
+                width,
+                filled,
+            } => {
+                let name = bind::text(name, values);
+                let Some([body, details]) = symbols::symbol(&name) else {
+                    return Ok(());
+                };
+                let size = w.min(h) / 24.0;
+                let at = [center.x - size * 12.0, center.y - size * 12.0];
+                let brush = self.brush(color, area, values, opacity)?;
+                let style = self.round_stroke()?;
+                for (data, body) in [(body, true), (details, false)] {
+                    if data.is_empty() {
+                        continue;
+                    }
+                    let shape = self.drawing(data, [size; 2], at)?;
+                    // SAFETY: drawing on the bound target.
+                    unsafe {
+                        if *filled && body {
+                            self.target.FillGeometry(&shape, &brush, None);
+                        } else {
+                            self.target
+                                .DrawGeometry(&shape, &brush, width * size, &style);
+                        }
+                    }
+                }
+            }
+            Kind::Ticks {
+                count,
+                length,
+                width,
+                color,
+                start,
+                sweep,
+                skip,
+                value,
+                max,
+                track,
+            } => {
+                let count = (*count).clamp(1, 360);
+                let radius = w.min(h) / 2.0;
+                let lit = value.as_ref().map_or(count, |value| {
+                    let share = bind::value(value, values) as f32 / max.max(f32::EPSILON);
+                    (share.clamp(0.0, 1.0) * count as f32).round() as u32
+                });
+                let on = self.brush(color, area, values, opacity)?;
+                let off = track
+                    .as_ref()
+                    .map(|paint| self.brush(paint, area, values, opacity))
+                    .transpose()?;
+                // All the way round the last mark would fall on the first.
+                let gaps = if *sweep >= 359.9 {
+                    count
+                } else {
+                    (count - 1).max(1)
+                };
+                for i in 0..count {
+                    if *skip > 0 && i % skip == 0 {
+                        continue;
+                    }
+                    let brush = match (&off, i < lit) {
+                        (_, true) => &on,
+                        (Some(off), false) => off,
+                        (None, false) => continue,
+                    };
+                    let angle = (start + sweep * i as f32 / gaps as f32).to_radians();
+                    let (sin, cos) = angle.sin_cos();
+                    let at = |r: f32| point(center.x + r * sin, center.y - r * cos);
+                    // SAFETY: drawing on the bound target.
+                    unsafe {
+                        self.target
+                            .DrawLine(at(radius), at(radius - length), brush, *width, None);
                     }
                 }
             }
@@ -455,31 +667,48 @@ impl Renderer {
                 uppercase: upper,
                 wrap,
                 shadow,
+                italic,
+                fit,
+                line_height,
+                outline,
+                plain,
             } => {
-                let content = if *upper {
+                let mut content = if *upper {
                     bind::capitals(text, values, uppercase)
                 } else {
                     bind::text(text, values)
                 };
+                if *plain {
+                    content = without_marks(&content);
+                }
+                if content.is_empty() {
+                    return Ok(());
+                }
                 let brush = self.brush(color, area, values, opacity)?;
                 let font = bind::text(font, values);
-                let layout = self.layout(
-                    &content, &font, *size, *weight, w, h, *align, *valign, *wrap,
-                )?;
-                if *spacing != 0.0 {
-                    // Between the letters only: after the last one it would push centred and
-                    // right-aligned text off its place.
-                    let last = content.chars().next_back().map_or(0, char::len_utf16);
-                    let range = DWRITE_TEXT_RANGE {
-                        startPosition: 0,
-                        length: (content.encode_utf16().count() - last) as u32,
-                    };
-                    // SAFETY: spacing the layout just made over its whole text.
-                    unsafe {
-                        layout
-                            .cast::<IDWriteTextLayout1>()?
-                            .SetCharacterSpacing(0.0, *spacing, 0.0, range)?;
+                let style = Style {
+                    font: &font,
+                    size: *size,
+                    weight: *weight,
+                    italic: *italic,
+                    align: *align,
+                    valign: *valign,
+                    wrap: *wrap,
+                    fit: *fit,
+                    line_height: *line_height,
+                    spacing: *spacing,
+                };
+                let layout = self.type_.layout(&content, &style, w, h)?;
+                if *outline > 0.0 {
+                    let stroke = self.round_stroke()?;
+                    for letters in self.type_.edges(&self.factory, &layout, x, y)? {
+                        // SAFETY: drawing on the bound target.
+                        unsafe {
+                            self.target
+                                .DrawGeometry(&letters, &brush, *outline, &stroke);
+                        }
                     }
+                    return Ok(());
                 }
                 if let Some(shadow) = shadow {
                     let shade = self.brush(shadow, area, values, opacity)?;
@@ -490,17 +719,22 @@ impl Renderer {
                             point(x + drop * 0.5, y + drop),
                             &layout,
                             &shade,
-                            D2D1_DRAW_TEXT_OPTIONS_CLIP,
+                            D2D1_DRAW_TEXT_OPTIONS_NONE,
                         );
                     }
                 }
+                // Not clipped to the box: tall capitals of display faces reach out of it.
                 // SAFETY: drawing on the bound target.
                 unsafe {
                     self.target.DrawTextLayout(
                         point(x, y),
                         &layout,
                         &brush,
-                        D2D1_DRAW_TEXT_OPTIONS_CLIP,
+                        if *wrap {
+                            D2D1_DRAW_TEXT_OPTIONS_CLIP
+                        } else {
+                            D2D1_DRAW_TEXT_OPTIONS_NONE
+                        },
                     );
                 }
             }
@@ -517,13 +751,18 @@ impl Renderer {
                 source,
                 radius,
                 fit,
+                duotone,
             } => {
                 let picture = if source.trim() == "{media.cover}" {
                     values.cover.clone()
                 } else {
                     pictures.get(source).cloned()
                 };
-                if let Some(picture) = picture {
+                if let Some(mut picture) = picture {
+                    if let Some([dark, light]) = duotone {
+                        let ends = [bind::color(dark, values), bind::color(light, values)];
+                        picture = self.duotone(&picture, ends);
+                    }
                     self.image(&picture, area, *radius, *fit, opacity)?;
                 }
             }
@@ -620,6 +859,8 @@ impl Renderer {
                 color,
                 fill,
                 width,
+                style,
+                points: shown,
             } => {
                 let Some(history) = values.history(source) else {
                     return Ok(());
@@ -630,8 +871,29 @@ impl Renderer {
                 let top = max
                     .unwrap_or_else(|| history.iter().copied().fold(*floor, f32::max))
                     .max(1.0);
+                let shown = (*shown as usize).clamp(2, crate::value::HISTORY);
+                let history: Vec<f32> = history
+                    .iter()
+                    .skip(history.len().saturating_sub(shown))
+                    .copied()
+                    .collect();
+                if *style == GraphStyle::Bars {
+                    let brush = self.brush(color, area, values, opacity)?;
+                    let step = w / shown as f32;
+                    let thick = (step - width).max(step * 0.3);
+                    for (i, v) in history.iter().rev().enumerate() {
+                        let tall = ((v / top).clamp(0.0, 1.0) * h).max(1.0);
+                        let left = x + w - step * (i + 1) as f32 + (step - thick);
+                        // SAFETY: drawing on the bound target.
+                        unsafe {
+                            self.target
+                                .FillRectangle(&rect(left, y + h - tall, thick, tall), &brush);
+                        }
+                    }
+                    return Ok(());
+                }
                 // A short history starts at the right and grows leftwards.
-                let step = w / (crate::value::HISTORY - 1) as f32;
+                let step = w / (shown - 1) as f32;
                 let first = x + w - step * (history.len() - 1) as f32;
                 let mut points: Vec<Vector2> = history
                     .iter()
@@ -665,25 +927,80 @@ impl Renderer {
                 color,
                 radius,
                 mirror,
+                style,
+                segment,
+                off,
+                inner,
             } => {
                 let bars = (*bars).clamp(1, 128) as usize;
+                let bands = &values.spectrum;
+                let loud: Vec<f32> = (0..bars)
+                    .map(|bar| {
+                        let from = bar * bands.len() / bars;
+                        let to = ((bar + 1) * bands.len() / bars)
+                            .max(from + 1)
+                            .min(bands.len());
+                        bands.get(from..to).map_or(0.0, |part| {
+                            part.iter().sum::<f32>() / part.len().max(1) as f32
+                        })
+                    })
+                    .map(|v| v.clamp(0.0, 1.0))
+                    .collect();
+                let brush = self.brush(color, area, values, opacity)?;
+                let off = off
+                    .as_ref()
+                    .map(|paint| self.brush(paint, area, values, opacity))
+                    .transpose()?;
+                if *style == SpectrumStyle::Wave {
+                    return self.wave(&loud, area, &brush, off.as_ref(), *segment, *mirror);
+                }
+                if *style == SpectrumStyle::Radial {
+                    let (outer, inner) = (w.min(h) / 2.0, inner.max(1.0));
+                    let width = (std::f32::consts::TAU * inner / bars as f32 - gap).max(0.5);
+                    let round = self.round_stroke()?;
+                    for (i, loud) in loud.iter().enumerate() {
+                        let angle = std::f32::consts::TAU * i as f32 / bars as f32;
+                        let (sin, cos) = angle.sin_cos();
+                        let at = |r: f32| point(center.x + r * sin, center.y - r * cos);
+                        let long = (loud * (outer - inner)).max(0.1);
+                        // SAFETY: drawing on the bound target.
+                        unsafe {
+                            self.target.DrawLine(
+                                at(inner),
+                                at(inner + long),
+                                &brush,
+                                width,
+                                &round,
+                            );
+                        }
+                    }
+                    return Ok(());
+                }
                 let width = (w - gap * (bars - 1) as f32) / bars as f32;
                 if width <= 0.0 {
                     return Ok(());
                 }
-                let brush = self.brush(color, area, values, opacity)?;
-                let bands = &values.spectrum;
-                for bar in 0..bars {
-                    let from = bar * bands.len() / bars;
-                    let to = ((bar + 1) * bands.len() / bars)
-                        .max(from + 1)
-                        .min(bands.len());
-                    let loudness = bands.get(from..to).map_or(0.0, |part| {
-                        part.iter().sum::<f32>() / part.len().max(1) as f32
-                    });
-                    // A silent bar stays a dot, so that the widget does not vanish.
-                    let height = (loudness.clamp(0.0, 1.0) * h).max(width.min(3.0));
+                for (bar, loud) in loud.iter().enumerate() {
                     let left = x + bar as f32 * (width + gap);
+                    if *style == SpectrumStyle::Blocks {
+                        let step = segment.max(1.0) + gap;
+                        let lamps = ((h + gap) / step).floor().max(1.0) as u32;
+                        let lit = (loud * lamps as f32).round() as u32;
+                        for lamp in 0..lamps {
+                            let brush = match (&off, lamp < lit) {
+                                (_, true) => &brush,
+                                (Some(off), false) => off,
+                                (None, false) => break,
+                            };
+                            let top = y + h - lamp as f32 * step - segment;
+                            let shape = rounded(rect(left, top, width, *segment), *radius);
+                            // SAFETY: drawing on the bound target.
+                            unsafe { self.target.FillRoundedRectangle(&shape, brush) };
+                        }
+                        continue;
+                    }
+                    // A silent bar stays a dot, so that the widget does not vanish.
+                    let height = (loud * h).max(width.min(3.0));
                     let top = if *mirror {
                         center.y - height / 2.0
                     } else {
@@ -694,23 +1011,7 @@ impl Renderer {
                     unsafe { self.target.FillRoundedRectangle(&shape, &brush) };
                 }
             }
-            Kind::Calendar {
-                color,
-                muted,
-                accent,
-                accent_text,
-                size,
-                sunday_first,
-            } => {
-                self.calendar(
-                    element,
-                    values,
-                    [color, muted, accent, accent_text],
-                    *size,
-                    *sunday_first,
-                    state,
-                )?;
-            }
+            Kind::Calendar { .. } => self.calendar(element, values, state)?,
             Kind::Button { icon, color, .. } => {
                 let playing = bind::holds("{media.playing}", values);
                 if hovered {
@@ -736,70 +1037,75 @@ impl Renderer {
         Ok(())
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn layout(
+    /// A smooth line through how loud each band is.
+    fn wave(
         &self,
-        text: &str,
-        font: &str,
-        size: f32,
-        weight: Weight,
+        loud: &[f32],
+        area: D2D_RECT_F,
+        line: &ID2D1Brush,
+        below: Option<&ID2D1Brush>,
         width: f32,
-        height: f32,
-        align: Align,
-        valign: VerticalAlign,
-        wrap: bool,
-    ) -> Result<IDWriteTextLayout> {
-        let family: Vec<u16> = if font.trim().is_empty() {
-            "Segoe UI"
+        mirror: bool,
+    ) -> Result<()> {
+        let (w, h) = (area.right - area.left, area.bottom - area.top);
+        let base = if mirror {
+            area.top + h / 2.0
         } else {
-            font.trim()
-        }
-        .encode_utf16()
-        .chain(Some(0))
-        .collect();
-        let weight = match weight {
-            Weight::Thin => DWRITE_FONT_WEIGHT_THIN,
-            Weight::Light => DWRITE_FONT_WEIGHT_LIGHT,
-            Weight::Regular => DWRITE_FONT_WEIGHT_REGULAR,
-            Weight::Medium => DWRITE_FONT_WEIGHT_MEDIUM,
-            Weight::Semibold => DWRITE_FONT_WEIGHT_SEMI_BOLD,
-            Weight::Bold => DWRITE_FONT_WEIGHT_BOLD,
+            area.bottom - width / 2.0
         };
-        let content: Vec<u16> = text.encode_utf16().collect();
-        // SAFETY: the strings are nul-terminated or passed with their length, and live over the
-        // calls.
-        unsafe {
-            let format = self.write.CreateTextFormat(
-                PCWSTR(family.as_ptr()),
-                None,
-                weight,
-                DWRITE_FONT_STYLE_NORMAL,
-                DWRITE_FONT_STRETCH_NORMAL,
-                size.clamp(1.0, 1000.0),
-                w!(""),
-            )?;
-            format.SetTextAlignment(match align {
-                Align::Left => DWRITE_TEXT_ALIGNMENT_LEADING,
-                Align::Center => DWRITE_TEXT_ALIGNMENT_CENTER,
-                Align::Right => DWRITE_TEXT_ALIGNMENT_TRAILING,
-            })?;
-            format.SetParagraphAlignment(match valign {
-                VerticalAlign::Top => DWRITE_PARAGRAPH_ALIGNMENT_NEAR,
-                VerticalAlign::Middle => DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
-                VerticalAlign::Bottom => DWRITE_PARAGRAPH_ALIGNMENT_FAR,
-            })?;
-            if !wrap {
-                format.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
-                let trimming = DWRITE_TRIMMING {
-                    granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER,
-                    ..Default::default()
-                };
-                let sign = self.write.CreateEllipsisTrimmingSign(&format)?;
-                format.SetTrimming(&trimming, &sign)?;
+        let tall = if mirror { h / 2.0 } else { h - width };
+        let last = (loud.len().max(2) - 1) as f32;
+        let sides: &[f32] = if mirror { &[-1.0, 1.0] } else { &[-1.0] };
+        let style = self.round_stroke()?;
+        for side in sides {
+            let at = |i: usize| {
+                point(
+                    area.left + w * i as f32 / last,
+                    base + side * loud.get(i).copied().unwrap_or(0.0) * tall,
+                )
+            };
+            // SAFETY: the sink is filled and closed before the geometry is used.
+            let shape = |closed: bool| unsafe {
+                let geometry = self.factory.CreatePathGeometry()?;
+                let sink = geometry.Open()?;
+                if closed {
+                    sink.BeginFigure(point(area.left, base), D2D1_FIGURE_BEGIN_FILLED);
+                    sink.AddLine(at(0));
+                } else {
+                    sink.BeginFigure(at(0), D2D1_FIGURE_BEGIN_HOLLOW);
+                }
+                for i in 1..loud.len() {
+                    let (a, b) = (at(i - 1), at(i));
+                    let middle = (a.x + b.x) / 2.0;
+                    sink.AddBezier(&D2D1_BEZIER_SEGMENT {
+                        point1: point(middle, a.y),
+                        point2: point(middle, b.y),
+                        point3: b,
+                    });
+                }
+                if closed {
+                    sink.AddLine(point(area.right, base));
+                }
+                sink.EndFigure(if closed {
+                    D2D1_FIGURE_END_CLOSED
+                } else {
+                    D2D1_FIGURE_END_OPEN
+                });
+                sink.Close()?;
+                Ok::<_, windows::core::Error>(geometry)
+            };
+            if let Some(below) = below {
+                let filled = shape(true)?;
+                // SAFETY: drawing on the bound target.
+                unsafe { self.target.FillGeometry(&filled, below, None) };
             }
-            self.write
-                .CreateTextLayout(&content, &format, width.max(0.0), height.max(0.0))
+            if width > 0.0 {
+                let edge = shape(false)?;
+                // SAFETY: drawing on the bound target.
+                unsafe { self.target.DrawGeometry(&edge, line, width, &style) };
+            }
         }
+        Ok(())
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -849,6 +1155,34 @@ impl Renderer {
             unsafe { self.target.FillEllipse(&dot, brush) };
         }
         Ok(())
+    }
+
+    /// `picture` with its shadows in one colour and its lights in another.
+    fn duotone(&mut self, picture: &Arc<Picture>, [dark, light]: [[f32; 4]; 2]) -> Arc<Picture> {
+        let key = (Arc::as_ptr(picture) as usize, format!("{dark:?}{light:?}"));
+        if let Some(made) = self.duotones.get(&key) {
+            return Arc::clone(made);
+        }
+        let mut rgba = picture.rgba.clone();
+        for pixel in rgba.as_chunks_mut::<4>().0 {
+            let [r, g, b, _] = pixel.map(f32::from);
+            let bright = ((r * 0.299 + g * 0.587 + b * 0.114) / 255.0).clamp(0.0, 1.0);
+            // A little more contrast than the photograph has.
+            let bright = bright * bright * (3.0 - 2.0 * bright);
+            for i in 0..3 {
+                pixel[i] = ((dark[i] + (light[i] - dark[i]) * bright) * 255.0) as u8;
+            }
+        }
+        let made = Arc::new(Picture {
+            width: picture.width,
+            height: picture.height,
+            rgba,
+        });
+        if self.duotones.len() >= 8 {
+            self.duotones.clear();
+        }
+        self.duotones.insert(key, Arc::clone(&made));
+        made
     }
 
     fn bitmap(&mut self, picture: &Arc<Picture>) -> Result<ID2D1Bitmap> {
@@ -928,15 +1262,23 @@ impl Renderer {
         Ok(())
     }
 
-    fn calendar(
-        &self,
-        element: &Element,
-        values: &Values,
-        [color, muted, accent, accent_text]: [&Paint; 4],
-        size: f32,
-        sunday_first: bool,
-        state: ViewState,
-    ) -> Result<()> {
+    fn calendar(&self, element: &Element, values: &Values, state: ViewState) -> Result<()> {
+        let Kind::Calendar {
+            color,
+            muted,
+            accent,
+            accent_text,
+            size,
+            sunday_first,
+            font,
+            weight,
+            mark,
+            heads,
+            others,
+        } = &element.kind
+        else {
+            return Ok(());
+        };
         let Element {
             x,
             y,
@@ -949,63 +1291,104 @@ impl Renderer {
         let months = i32::from(values.clock.year) * 12 + i32::from(values.clock.month) - 1
             + state.month_offset;
         let (year, month) = (months.div_euclid(12), months.rem_euclid(12) as u32 + 1);
-        let shift = u32::from(sunday_first);
+        let shift = u32::from(bind::holds(sunday_first, values));
         let first = (weekday_of(year, month, 1) + shift) % 7;
         let days = days_in_month(year, month);
-        let (column, row) = (w / 7.0, h / 7.0);
-        let brushes = [
-            self.brush(color, area, values, opacity)?,
-            self.brush(muted, area, values, opacity)?,
-            self.brush(accent, area, values, opacity)?,
-            self.brush(accent_text, area, values, opacity)?,
-        ];
-        let cell = |text: &str, c: u32, r: u32, weight: Weight, brush: &ID2D1Brush| -> Result<()> {
-            let layout = self.layout(
-                text,
-                "",
-                size,
+        let head = u32::from(*heads);
+        let (column, row) = (w / 7.0, h / (6 + head) as f32);
+        let brush = |paint: &Paint| self.brush(paint, area, values, opacity);
+        let (normal, muted) = (brush(color)?, brush(muted)?);
+        let (marked, on_mark) = (brush(accent)?, brush(accent_text)?);
+        let others = others.as_ref().map(brush).transpose()?;
+        let font = bind::text(font, values);
+        let cell = |text: &str, slot: u32, weight: Weight, brush: &ID2D1Brush| -> Result<()> {
+            let style = Style {
+                font: &font,
+                size: *size,
                 weight,
-                column,
-                row,
-                Align::Center,
-                VerticalAlign::Middle,
-                false,
-            )?;
+                ..Style::default()
+            };
+            let layout = self.type_.layout(text, &style, column, row)?;
+            let at = point(x + (slot % 7) as f32 * column, y + (slot / 7) as f32 * row);
             // SAFETY: drawing on the bound target.
             unsafe {
-                self.target.DrawTextLayout(
-                    point(x + c as f32 * column, y + r as f32 * row),
-                    &layout,
-                    brush,
-                    D2D1_DRAW_TEXT_OPTIONS_NONE,
-                );
+                self.target
+                    .DrawTextLayout(at, &layout, brush, D2D1_DRAW_TEXT_OPTIONS_NONE);
             }
             Ok(())
         };
-        for c in 0..7u32 {
-            let weekday = (c + 7 - shift) % 7;
-            let name = &values.names.shortest_days[weekday as usize];
-            cell(&uppercase(name), c, 0, Weight::Semibold, &brushes[1])?;
+        if *heads {
+            for c in 0..7u32 {
+                let weekday = (c + 7 - shift) % 7;
+                let name = &values.names.shortest_days[weekday as usize];
+                cell(name, c, *weight, &muted)?;
+            }
         }
         let today = (state.month_offset == 0).then_some(u32::from(values.clock.day));
-        for day in 1..=days {
-            let slot = first + day - 1;
-            let (c, r) = (slot % 7, slot / 7 + 1);
-            let weekend = (c + 7 - shift) % 7 >= 5;
-            if today == Some(day) {
-                let radius = column.min(row) * 0.46;
-                let shape = D2D1_ELLIPSE {
-                    point: point(x + (c as f32 + 0.5) * column, y + (r as f32 + 0.5) * row),
-                    radiusX: radius,
-                    radiusY: radius,
-                };
-                // SAFETY: drawing on the bound target.
-                unsafe { self.target.FillEllipse(&shape, &brushes[2]) };
-                cell(&day.to_string(), c, r, Weight::Bold, &brushes[3])?;
-            } else {
-                let brush = if weekend { &brushes[1] } else { &brushes[0] };
-                cell(&day.to_string(), c, r, Weight::Regular, brush)?;
+        for slot in 0..42u32 {
+            let place = slot + head * 7;
+            let day = (slot + 1)
+                .checked_sub(first)
+                .filter(|d| (1..=days).contains(d));
+            let Some(day) = day else {
+                if let Some(brush) = &others {
+                    let day = if slot < first {
+                        let (y, m) = if month == 1 {
+                            (year - 1, 12)
+                        } else {
+                            (year, month - 1)
+                        };
+                        days_in_month(y, m) + slot + 1 - first
+                    } else {
+                        slot + 1 - first - days
+                    };
+                    cell(&day.to_string(), place, *weight, brush)?;
+                }
+                continue;
+            };
+            let weekend = (slot % 7 + 7 - shift) % 7 >= 5;
+            if today != Some(day) {
+                let brush = if weekend { &muted } else { &normal };
+                cell(&day.to_string(), place, *weight, brush)?;
+                continue;
             }
+            let middle = point(
+                x + ((place % 7) as f32 + 0.5) * column,
+                y + ((place / 7) as f32 + 0.5) * row,
+            );
+            let radius = column.min(row) * 0.46;
+            let round = D2D1_ELLIPSE {
+                point: middle,
+                radiusX: radius,
+                radiusY: radius,
+            };
+            // SAFETY: drawing on the bound target.
+            unsafe {
+                match mark {
+                    Mark::Circle => self.target.FillEllipse(&round, &marked),
+                    Mark::Ring => self.target.DrawEllipse(&round, &marked, 1.6, None),
+                    Mark::Square => {
+                        let square = rect(
+                            middle.x - radius,
+                            middle.y - radius,
+                            radius * 2.0,
+                            radius * 2.0,
+                        );
+                        self.target.FillRectangle(&square, &marked);
+                    }
+                    Mark::Underline => {
+                        let below = middle.y + size * 0.78;
+                        self.target.DrawLine(
+                            point(middle.x - size * 0.7, below),
+                            point(middle.x + size * 0.7, below),
+                            &marked,
+                            2.0,
+                            None,
+                        );
+                    }
+                }
+            }
+            cell(&day.to_string(), place, Weight::Bold, &on_mark)?;
         }
         Ok(())
     }
@@ -1044,6 +1427,7 @@ impl Renderer {
             other => other,
         };
         match icon {
+            Icon::None => {}
             Icon::Play | Icon::Toggle => fill(triangle(c.x - r * 0.7, c.x + r, r)?),
             Icon::Pause => {
                 bar(c.x - r * 0.75, r * 0.55);

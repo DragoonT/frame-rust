@@ -2,12 +2,17 @@
 //! them on the desktop. See `docs/widgets/DESIGN.md`.
 
 pub mod bind;
+pub mod cities;
 pub mod config;
+pub mod fonts;
 pub mod format;
 pub mod library;
+pub mod path;
+pub mod symbols;
 pub mod value;
 #[cfg(windows)]
 pub mod win;
+pub mod words;
 
 pub use format::{Element, Kind, Setting, SettingKind, Widget};
 pub use value::{Clock, Names, Value, Values};

@@ -27,22 +27,27 @@ pub struct Reading {
     pub is_day: bool,
     pub high: f64,
     pub low: f64,
+    /// Rise and set today, in minutes from midnight there.
+    pub sunrise: u32,
+    pub sunset: u32,
+    /// Weather code, high and low of today and the days after.
+    pub days: Vec<(u32, f64, f64)>,
 }
 
-/// What a WMO weather code means, and the name of the sign that shows it.
+/// The word for a WMO weather code (a key of `words`), and the name of the sign that shows it.
 #[must_use]
 pub fn describe(code: u32, is_day: bool) -> (&'static str, &'static str) {
     match code {
-        0 if is_day => ("Clear", "sun"),
-        0 => ("Clear", "moon"),
-        1 | 2 => ("Partly cloudy", "partly"),
-        3 => ("Cloudy", "cloudy"),
-        45 | 48 => ("Fog", "fog"),
-        51..=57 => ("Drizzle", "rain"),
-        61..=67 | 80..=82 => ("Rain", "rain"),
-        71..=77 | 85 | 86 => ("Snow", "snow"),
-        95..=99 => ("Thunderstorm", "storm"),
-        _ => ("–", "cloudy"),
+        0 if is_day => ("clear", "sun"),
+        0 => ("clear", "moon"),
+        1 | 2 => ("partly", "partly"),
+        3 => ("cloudy", "cloudy"),
+        45 | 48 => ("fog", "fog"),
+        51..=57 => ("drizzle", "rain"),
+        61..=67 | 80..=82 => ("rain", "rain"),
+        71..=77 | 85 | 86 => ("snow", "snow"),
+        95..=99 => ("storm", "storm"),
+        _ => ("cloudy", "cloudy"),
     }
 }
 
@@ -64,7 +69,30 @@ pub fn write(reading: Option<&Reading>, imperial: bool, values: &mut Values) {
     values.number("weather.humidity", r.humidity);
     values.number("weather.wind", speed(r.wind));
     values.number("weather.uv", r.uv);
+    let word = |values: &Values, key: &str| {
+        crate::words::word(&values.language, key)
+            .unwrap_or_default()
+            .to_string()
+    };
+    let condition = word(values, condition);
     values.text("weather.condition", condition);
+    let clock = |minutes: u32| format!("{:02}:{:02}", minutes / 60, minutes % 60);
+    values.text("weather.sunrise", clock(r.sunrise));
+    values.text("weather.sunset", clock(r.sunset));
+    // Where the sun is on its way, 0 at sunrise and 100 at sunset.
+    let now = u32::from(values.clock.hour) * 60 + u32::from(values.clock.minute);
+    let way = f64::from(r.sunset.saturating_sub(r.sunrise)).max(1.0);
+    let gone = (f64::from(now) - f64::from(r.sunrise)) / way * 100.0;
+    values.number("weather.sun", gone.clamp(0.0, 100.0));
+    values.flag("weather.daylight", (r.sunrise..=r.sunset).contains(&now));
+    for (i, (code, high, low)) in r.days.iter().enumerate() {
+        let (condition, icon) = describe(*code, true);
+        let condition = word(values, condition);
+        values.text(&format!("weather.day{i}.condition"), condition);
+        values.text(&format!("weather.day{i}.icon"), icon);
+        values.number(&format!("weather.day{i}.high"), degrees(*high));
+        values.number(&format!("weather.day{i}.low"), degrees(*low));
+    }
     values.text("weather.icon", icon);
     for name in [
         "sun", "moon", "partly", "cloudy", "fog", "rain", "snow", "storm",
@@ -178,6 +206,18 @@ struct Current {
 struct Daily {
     temperature_2m_max: Vec<f64>,
     temperature_2m_min: Vec<f64>,
+    #[serde(default)]
+    weather_code: Vec<u32>,
+    #[serde(default)]
+    sunrise: Vec<String>,
+    #[serde(default)]
+    sunset: Vec<String>,
+}
+
+/// The minutes of `2026-12-28T08:21`.
+fn minutes_of(moment: Option<&String>) -> Option<u32> {
+    let (hour, minute) = moment?.split_once('T')?.1.split_once(':')?;
+    Some(hour.parse::<u32>().ok()?.min(23) * 60 + minute.parse::<u32>().ok()?.min(59))
 }
 
 fn fetch(city: &str, language: &str) -> Result<Reading, String> {
@@ -198,9 +238,10 @@ fn fetch(city: &str, language: &str) -> Result<Reading, String> {
     let body = http::get(
         "api.open-meteo.com",
         &format!(
-            "/v1/forecast?latitude={:.4}&longitude={:.4}&timezone=auto&forecast_days=1\
+            "/v1/forecast?latitude={:.4}&longitude={:.4}&timezone=auto&forecast_days=6\
              &current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,\
-             uv_index,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min",
+             uv_index,weather_code,is_day&daily=weather_code,temperature_2m_max,\
+             temperature_2m_min,sunrise,sunset",
             place.latitude, place.longitude
         ),
     )?;
@@ -210,6 +251,14 @@ fn fetch(city: &str, language: &str) -> Result<Reading, String> {
 fn parse(body: &[u8], city: &str) -> Result<Reading, String> {
     let forecast: Forecast = serde_json::from_slice(body).map_err(|e| e.to_string())?;
     let c = forecast.current;
+    let daily = &forecast.daily;
+    let days = daily
+        .weather_code
+        .iter()
+        .zip(&daily.temperature_2m_max)
+        .zip(&daily.temperature_2m_min)
+        .map(|((code, high), low)| (*code, *high, *low))
+        .collect();
     Ok(Reading {
         city: city.to_string(),
         temperature: c.temperature_2m,
@@ -219,6 +268,9 @@ fn parse(body: &[u8], city: &str) -> Result<Reading, String> {
         uv: c.uv_index.unwrap_or(0.0),
         code: c.weather_code,
         is_day: c.is_day != 0,
+        sunrise: minutes_of(daily.sunrise.first()).unwrap_or(360),
+        sunset: minutes_of(daily.sunset.first()).unwrap_or(1080),
+        days,
         high: forecast
             .daily
             .temperature_2m_max
@@ -242,7 +294,9 @@ mod tests {
     fn a_forecast_is_read_and_shown_in_either_units() {
         let body = br#"{"current":{"temperature_2m":10.0,"apparent_temperature":8.0,
             "relative_humidity_2m":70,"wind_speed_10m":16.09344,"weather_code":61,"is_day":1},
-            "daily":{"temperature_2m_max":[12.0],"temperature_2m_min":[4.0]}}"#;
+            "daily":{"temperature_2m_max":[12.0,9.5],"temperature_2m_min":[4.0,1.0],
+            "weather_code":[61,71],"sunrise":["2026-12-28T08:21","x"],
+            "sunset":["2026-12-28T17:41"]}}"#;
         let reading = parse(body, "Ankara").unwrap();
         let mut values = Values::default();
         write(Some(&reading), true, &mut values);
@@ -264,6 +318,14 @@ mod tests {
         );
         assert!(
             matches!(values.get("weather.wind"), Some(crate::value::Value::Number(w)) if (w - 10.0).abs() < 1e-9)
+        );
+        assert_eq!(
+            values.get("weather.day1.icon"),
+            Some(crate::value::Value::Text("snow".into()))
+        );
+        assert_eq!(
+            values.get("weather.sunrise"),
+            Some(crate::value::Value::Text("08:21".into()))
         );
         assert_eq!(encode("İzmir & co"), "%C4%B0zmir%20%26%20co");
     }

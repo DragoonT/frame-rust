@@ -55,6 +55,16 @@ fn number(value: f64, format: &str) -> String {
                 format!("{m}:{s:02}")
             }
         }
+        // A bar of so many characters, for widgets made of text.
+        _ if format.starts_with("bar") => {
+            let length = format[3..].parse().unwrap_or(10usize).min(60);
+            let full = (value.clamp(0.0, 100.0) / 100.0 * length as f64).round() as usize;
+            format!(
+                "{}{}",
+                "\u{2588}".repeat(full),
+                "\u{2591}".repeat(length - full)
+            )
+        }
         // Never rounded up: 99.9 % of a year is not the whole of it.
         "floor" => format!("{}", value.floor() as i64),
         _ => {
@@ -72,9 +82,9 @@ fn number(value: f64, format: &str) -> String {
 }
 
 fn written(path: &str, format: &str, values: &Values) -> String {
-    if path == "time" {
+    if let Some(clock) = values.clock_of(path) {
         let pattern = if format.is_empty() { "HH:mm" } else { format };
-        return values.clock.format(pattern, &values.names);
+        return clock.format(pattern, &values.names);
     }
     match values.get(path) {
         Some(Value::Number(n)) => number(n, format),
@@ -109,35 +119,141 @@ pub fn capitals(template: &str, values: &Values, local: impl Fn(&str) -> String)
         .into_iter()
         .map(|part| match part {
             Ok(plain) => plain.to_uppercase(),
-            // The weather's words are ours, and English.
-            Err((path @ "weather.condition", format)) => {
-                written(path, format, values).to_uppercase()
+            // A song's name is more often English than not; its own letters tell otherwise.
+            Err((path, format)) if path.starts_with("media.") => {
+                let name = written(path, format, values);
+                if name.contains(['ğ', 'ş', 'ı', 'İ', 'ç', 'ö', 'ü']) {
+                    local(&name)
+                } else {
+                    name.to_uppercase()
+                }
             }
             Err((path, format)) => local(&written(path, format, values)),
         })
         .collect()
 }
 
-/// A number written out or bound, 0 when there is none.
+/// A number written out or bound, or a sum of them such as `{audio.level} * 90 - 45`; 0 when
+/// there is none.
 #[must_use]
 pub fn value(template: &str, values: &Values) -> f64 {
-    match parts(template.trim()).as_slice() {
-        [Err((path, _))] => match values.get(path) {
-            Some(Value::Number(n)) if n.is_finite() => n,
-            Some(Value::Bool(flag)) => f64::from(u8::from(flag)),
-            Some(Value::Text(text)) => text.trim().parse().unwrap_or(0.0),
-            _ => 0.0,
-        },
-        _ => text(template, values).trim().parse().unwrap_or(0.0),
+    let template = template.trim();
+    if let [Err((path, _))] = parts(template).as_slice() {
+        return number_of(values.get(path));
+    }
+    let written: String = parts(template)
+        .into_iter()
+        .map(|part| match part {
+            Ok(plain) => plain.to_string(),
+            // In brackets, so that a negative reading stays one number.
+            Err((path, _)) => format!("({:.6})", number_of(values.get(path))),
+        })
+        .collect();
+    let sum = sum(
+        &mut written.chars().filter(|c| !c.is_whitespace()).peekable(),
+        0,
+    );
+    sum.filter(|n| n.is_finite()).unwrap_or(0.0)
+}
+
+fn number_of(value: Option<Value>) -> f64 {
+    match value {
+        Some(Value::Number(n)) if n.is_finite() => n,
+        Some(Value::Bool(flag)) => f64::from(u8::from(flag)),
+        Some(Value::Text(text)) => text.trim().parse().unwrap_or(0.0),
+        _ => 0.0,
     }
 }
 
-/// Whether a `visible` condition holds: `{path}`, or `!{path}` for its opposite.
+/// Reads `+ - * /` and brackets with the usual order.
+fn sum<I: Iterator<Item = char>>(from: &mut std::iter::Peekable<I>, depth: u32) -> Option<f64> {
+    fn factor<I: Iterator<Item = char>>(
+        from: &mut std::iter::Peekable<I>,
+        depth: u32,
+    ) -> Option<f64> {
+        match from.peek()? {
+            '-' => {
+                from.next();
+                Some(-factor(from, depth)?)
+            }
+            '(' => {
+                from.next();
+                let inside = (depth < 16).then(|| sum(from, depth + 1))??;
+                (from.next() == Some(')')).then_some(inside)
+            }
+            _ => {
+                let mut digits = String::new();
+                while let Some(c) = from.next_if(|c| c.is_ascii_digit() || *c == '.') {
+                    digits.push(c);
+                }
+                digits.parse().ok()
+            }
+        }
+    }
+    fn product<I: Iterator<Item = char>>(
+        from: &mut std::iter::Peekable<I>,
+        depth: u32,
+    ) -> Option<f64> {
+        let mut left = factor(from, depth)?;
+        while let Some(sign) = from.next_if(|c| matches!(c, '*' | '/' | '%')) {
+            let right = factor(from, depth)?;
+            left = match sign {
+                '*' => left * right,
+                '%' => left.rem_euclid(right),
+                _ => left / right,
+            };
+        }
+        Some(left)
+    }
+    let mut left = product(from, depth)?;
+    while let Some(sign) = from.next_if(|c| matches!(c, '+' | '-')) {
+        let right = product(from, depth)?;
+        left = if sign == '+' {
+            left + right
+        } else {
+            left - right
+        };
+    }
+    Some(left)
+}
+
+/// Whether a condition holds: a binding, one after `!`, or a comparison (`= != > < >= <=`) with a
+/// number, a word or another binding, joined with `&` (first) and `|`.
 #[must_use]
 pub fn holds(condition: &str, values: &Values) -> bool {
-    let condition = condition.trim();
+    condition
+        .split('|')
+        .any(|all| all.split('&').all(|one| holds_one(one.trim(), values)))
+}
+
+fn holds_one(condition: &str, values: &Values) -> bool {
+    // Longer signs first, as `>=` begins like `>`.
+    for sign in ["!=", ">=", "<=", "=", ">", "<"] {
+        let Some((left, right)) = condition.split_once(sign) else {
+            continue;
+        };
+        let (left, right) = (left.trim(), right.trim());
+        let (a, b) = (text(left, values), text(right, values));
+        let both = a.trim().parse::<f64>().is_ok() && b.trim().parse::<f64>().is_ok();
+        if !both {
+            return match sign {
+                "=" => a == b,
+                "!=" => a != b,
+                _ => false,
+            };
+        }
+        let (a, b) = (value(left, values), value(right, values));
+        return match sign {
+            "=" => (a - b).abs() < 1e-6,
+            "!=" => (a - b).abs() >= 1e-6,
+            ">=" => a >= b,
+            "<=" => a <= b,
+            ">" => a > b,
+            _ => a < b,
+        };
+    }
     if let Some(rest) = condition.strip_prefix('!') {
-        return !holds(rest, values);
+        return !holds_one(rest.trim(), values);
     }
     match parts(condition).as_slice() {
         [Err((path, _))] => match values.get(path) {
@@ -173,18 +289,35 @@ pub fn color(template: &str, values: &Values) -> [f32; 4] {
     }
 }
 
-/// Every string of an element that may hold a binding.
+/// Every string of an element that may hold a binding, but for its condition.
 #[must_use]
 pub fn templates(element: &Element) -> Vec<&str> {
-    let mut found: Vec<&str> = [&element.visible, &element.rotate]
-        .into_iter()
-        .flatten()
-        .map(|condition| condition.trim_start_matches('!'))
-        .collect();
+    let mut found: Vec<&str> = element.rotate.iter().map(String::as_str).collect();
+    found.extend(element.shift.iter().flatten().map(String::as_str));
     let mut paints: Vec<&Paint> = Vec::new();
     match &element.kind {
-        Kind::Rect { fill, stroke, .. } | Kind::Circle { fill, stroke, .. } => {
+        Kind::Rect {
+            fill,
+            stroke,
+            shadow,
+            ..
+        } => paints.extend(fill.iter().chain(stroke).chain(shadow)),
+        Kind::Circle { fill, stroke, .. } | Kind::Path { fill, stroke, .. } => {
             paints.extend(fill.iter().chain(stroke));
+        }
+        Kind::Symbol { name, color, .. } => {
+            found.push(name);
+            paints.push(color);
+        }
+        Kind::Ticks {
+            color,
+            track,
+            value,
+            ..
+        } => {
+            found.extend(value.as_deref());
+            paints.push(color);
+            paints.extend(track);
         }
         Kind::Line { color, .. } | Kind::Button { color, .. } => paints.push(color),
         Kind::Text {
@@ -206,7 +339,12 @@ pub fn templates(element: &Element) -> Vec<&str> {
             paints.push(color);
             paints.extend(off);
         }
-        Kind::Image { source, .. } => found.push(source),
+        Kind::Image {
+            source, duotone, ..
+        } => {
+            found.push(source);
+            found.extend(duotone.iter().flatten().map(String::as_str));
+        }
         Kind::Ring {
             value,
             color,
@@ -227,19 +365,30 @@ pub fn templates(element: &Element) -> Vec<&str> {
             paints.push(color);
             paints.extend(fill);
         }
-        Kind::Spectrum { color, .. } => paints.push(color),
+        Kind::Spectrum { color, off, .. } => {
+            paints.push(color);
+            paints.extend(off);
+        }
         Kind::Calendar {
             color,
             muted,
             accent,
             accent_text,
+            others,
+            sunday_first,
+            font,
             ..
-        } => paints.extend([color, muted, accent, accent_text]),
+        } => {
+            found.extend([sunday_first.as_str(), font.as_str()]);
+            paints.extend([color, muted, accent, accent_text]);
+            paints.extend(others);
+        }
     }
     for paint in paints {
         match paint {
             Paint::Solid(color) => found.push(color),
             Paint::Gradient { from, to, .. } => found.extend([from.as_str(), to.as_str()]),
+            Paint::Stops { stops, .. } => found.extend(stops.iter().map(|(_, c)| c.as_str())),
         }
     }
     found
@@ -257,7 +406,10 @@ pub fn paths(widget: &Widget) -> BTreeSet<String> {
         }
     };
     for element in &widget.elements {
-        templates(element).into_iter().for_each(&mut scan);
+        templates(element)
+            .into_iter()
+            .chain(element.visible.as_deref())
+            .for_each(&mut scan);
         // What an element reads without naming it.
         match &element.kind {
             Kind::Graph { source, .. } => scan(&format!("{{{source}}}")),
@@ -387,5 +539,24 @@ mod tests {
         values.text("settings.city", "izmir");
         let local = |text: &str| text.replace('i', "İ").to_uppercase();
         assert_eq!(capitals("in {settings.city}", &values, local), "IN İZMİR");
+    }
+
+    #[test]
+    fn sums_and_conditions() {
+        let mut values = Values::default();
+        values.number("cpu.usage", 40.0);
+        values.number("weather.low", -4.0);
+        values.text("settings.style", "tall");
+        values.flag("media.playing", true);
+        assert_eq!(value("{cpu.usage} * 0.9 - 45", &values), -9.0);
+        assert_eq!(value("10 - {weather.low} / 2", &values), 12.0);
+        assert_eq!(value("(1 + 2) * -3", &values), -9.0);
+        assert_eq!(value("1 +", &values), 0.0);
+        let yes = |c: &str| holds(c, &values);
+        assert!(yes("{cpu.usage} >= 40 & {settings.style} = tall"));
+        assert!(!yes("{cpu.usage} > 40"));
+        assert!(yes("{cpu.usage} > 90 | {media.playing}"));
+        assert!(yes("{settings.style} != wide & !{media.present}"));
+        assert_eq!(number(50.0, "bar4"), "\u{2588}\u{2588}\u{2591}\u{2591}");
     }
 }
