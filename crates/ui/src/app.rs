@@ -1544,11 +1544,13 @@ impl UiApp {
         // Apply a staged ZIP or launch the MSI helper only after workers, UI handles
         // and the instance mutex have been released.
         if let Some(update) = self.pending_update.take() {
+            #[cfg(windows)]
             let msi_path = match update {
                 PendingUpdate::Msi(path) => path,
-                #[cfg(windows)]
                 PendingUpdate::Portable(package) => return package.install(&self.config),
             };
+            #[cfg(not(windows))]
+            let PendingUpdate::Msi(msi_path) = update;
             let current_exe = std::env::current_exe().ok();
             if let Err(err) =
                 launch_detached_msi_upgrade(&msi_path, std::process::id(), current_exe.as_deref())
