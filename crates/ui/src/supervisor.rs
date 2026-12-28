@@ -855,6 +855,15 @@ impl WallpaperSupervisor {
         }
     }
 
+    /// A slot survives a worker exit, so presence alone does not mean it is running.
+    #[cfg(windows)]
+    pub(crate) fn display_slots(&self) -> BTreeMap<String, bool> {
+        self.workers
+            .iter()
+            .map(|(key, slot)| (key.clone(), slot.child.is_some()))
+            .collect()
+    }
+
     /// The keys of the current worker slots; `None` after [`Self::stop`].
     #[cfg(target_os = "linux")]
     #[must_use]

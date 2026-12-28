@@ -74,6 +74,9 @@ use crate::youtube::{
     probe_youtube_url, save_youtube_stream_wallpaper,
 };
 
+#[cfg(windows)]
+#[path = "app_displays.rs"]
+mod displays;
 #[path = "app_browse.rs"]
 mod picker;
 #[path = "app_trial.rs"]
@@ -929,6 +932,8 @@ impl UiApp {
         let started = Instant::now();
         let mut last_telemetry = Instant::now();
         let mut last_workshop_watch = Instant::now();
+        #[cfg(windows)]
+        let mut displays = displays::DisplayChanges::default();
 
         while self.running {
             if let Some(limit) = self.config.max_seconds
@@ -1453,6 +1458,10 @@ impl UiApp {
                 }
             }
 
+            // Poll worker exits before restoring a display that just returned.
+            #[cfg(windows)]
+            self.follow_windows_displays(&mut displays);
+
             // Event-driven Win32 wait: 0 ms latency for input/resize/minimize and duplicate-launch
             // single-instance activation, with near-0% idle CPU. Poll faster briefly during overlap
             // wallpaper hotswaps so the retiring worker exits within ~25 ms of frame 1.
@@ -1708,7 +1717,8 @@ impl UiApp {
         if self.settings.wallpapers_stopped {
             return true;
         }
-        let assignments = self.settings.worker_assignments(&connected_monitors());
+        let connected = connected_monitors();
+        let assignments = self.settings.worker_assignments(&connected);
         if assignments.is_empty() {
             return false;
         }
@@ -1726,6 +1736,14 @@ impl UiApp {
             }
         } else {
             for (mon_key, wp_path) in assignments {
+                #[cfg(windows)]
+                if !connected.contains(&mon_key) {
+                    // Keep the assignment for the next WM_DISPLAYCHANGE.
+                    if connected.is_empty() {
+                        all_ok = false;
+                    }
+                    continue;
+                }
                 let title = self.find_title_for_path(&wp_path);
                 if let Err(err) =
                     self.supervisor
