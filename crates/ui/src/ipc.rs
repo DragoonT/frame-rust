@@ -1,7 +1,7 @@
 //! Typed JSON IPC protocol and ViewModel serializers bridging the Rust backend
 //! (`frame-scene`, `frame-desktop-host`, `WallpaperSupervisor`) and the WebView2 UI.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use frame_desktop_host::MonitorInfo;
@@ -260,6 +260,14 @@ pub enum UiRequest {
         #[serde(default)]
         change_on_start: Option<bool>,
     },
+    /// Change how long one wallpaper may stay on an OLED display.
+    #[serde(rename_all = "camelCase")]
+    SaveOledCare {
+        enabled: bool,
+        max_minutes: u32,
+        /// Device names of the displays that are not OLED.
+        excluded_displays: BTreeSet<String>,
+    },
     /// Persist the user's own keyboard shortcuts.
     SaveShortcuts {
         /// All of them.
@@ -365,6 +373,21 @@ pub enum UiRequest {
         /// Automatically mute wallpaper audio when another application plays audio.
         #[serde(default)]
         mute_on_other_audio: Option<bool>,
+        /// Mute wallpaper audio while a fullscreen application is open on any monitor.
+        #[serde(default)]
+        mute_on_fullscreen: Option<bool>,
+        /// Mute wallpaper audio while a maximized window is open on any monitor.
+        #[serde(default)]
+        mute_on_maximized: Option<bool>,
+        /// Pause while any application has the focus.
+        #[serde(default)]
+        pause_on_focus: Option<bool>,
+        /// Pause every display with the one a window covers.
+        #[serde(default)]
+        pause_all_displays: Option<bool>,
+        /// Play again after this many minutes without sound from any application (`0` = never).
+        #[serde(default)]
+        resume_audio_minutes: Option<u32>,
         /// Multi-monitor layout mode (`"per_monitor"`, `"clone"`, or `"span"`).
         #[serde(default)]
         display_mode: Option<String>,
@@ -1004,6 +1027,15 @@ pub struct UiSettingsDto {
     pub smooth_transition: bool,
     /// Automatically mute wallpaper audio when another app is playing sound.
     pub mute_on_other_audio: bool,
+    /// Mute wallpaper audio while a fullscreen application is open on any monitor.
+    pub mute_on_fullscreen: bool,
+    /// Mute wallpaper audio while a maximized window is open on any monitor.
+    pub mute_on_maximized: bool,
+    /// Pause while any application has the focus.
+    pub pause_on_focus: bool,
+    /// Pause every display with the one a window covers.
+    pub pause_all_displays: bool,
+    pub resume_audio_minutes: u32,
     /// Multi-monitor layout mode (`"per_monitor"`, `"clone"`, `"span"`).
     pub display_mode: String,
     /// Persistent default target monitor scope (`"default"` or e.g. `\\.\DISPLAY1`).
@@ -1024,6 +1056,8 @@ pub struct UiSettingsDto {
     pub active_playlist_id: Option<String>,
     /// Optional per-display playlist and interval overrides (#78).
     pub monitor_playlists: BTreeMap<String, MonitorPlaylistConfig>,
+    /// Longest time one wallpaper stays on an OLED display.
+    pub oled_care: frame_scene::OledCare,
     /// Number of wallpapers currently hidden from the Installed library (#77).
     pub hidden_count: usize,
     /// Prefer discrete/high-performance GPU.
@@ -1090,6 +1124,11 @@ impl From<&AppSettings> for UiSettingsDto {
             wallpaper_cache: s.wallpaper_cache,
             smooth_transition: s.smooth_transition,
             mute_on_other_audio: s.mute_on_other_audio,
+            mute_on_fullscreen: s.mute_on_fullscreen,
+            mute_on_maximized: s.mute_on_maximized,
+            pause_on_focus: s.pause_on_focus,
+            pause_all_displays: s.pause_all_displays,
+            resume_audio_minutes: s.resume_audio_minutes,
             display_mode: s.display_mode.clone(),
             default_monitor: s.resolved_default_monitor().to_string(),
             global_hotkeys_enabled: s.global_hotkeys_enabled,
@@ -1100,6 +1139,7 @@ impl From<&AppSettings> for UiSettingsDto {
             hide_foldered_in_all: s.hide_foldered_in_all,
             active_playlist_id: s.active_playlist_id.clone(),
             monitor_playlists: s.monitor_playlists.clone(),
+            oled_care: s.oled_care.clone(),
             hidden_count: s.hidden_wallpapers.len(),
             high_perf_gpu: s.high_perf_gpu,
             single_decode_clone: s.single_decode_clone,

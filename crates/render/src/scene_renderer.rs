@@ -9889,6 +9889,17 @@ impl SceneRenderer {
     }
 }
 
+fn shared_scene_format(
+    preferred: wgpu::TextureFormat,
+    formats: &[Vec<wgpu::TextureFormat>],
+) -> Option<wgpu::TextureFormat> {
+    use wgpu::TextureFormat::{Bgra8Unorm, Rgba8Unorm};
+    [preferred, Bgra8Unorm, Rgba8Unorm]
+        .into_iter()
+        .chain(formats.first()?.iter().copied())
+        .find(|format| formats.iter().all(|supported| supported.contains(format)))
+}
+
 enum SceneSurfaceInner {
     #[cfg(target_os = "linux")]
     Plasma(Box<crate::plasma::PlasmaSurface>),
@@ -9983,6 +9994,55 @@ impl SceneMonitorSurface {
             #[cfg(windows)]
             SceneSurfaceInner::D3d11Blt(blt) => blt.format(),
         }
+    }
+
+    /// All outputs drawn by one scene renderer must match its pipeline targets.
+    /// Drivers can advertise the same formats in different orders per surface.
+    pub fn align_formats<'a>(
+        gpu: &GpuContext,
+        surfaces: impl Iterator<Item = &'a mut Self>,
+        preferred: wgpu::TextureFormat,
+    ) -> Result<wgpu::TextureFormat> {
+        let surfaces: Vec<_> = surfaces.collect();
+        if surfaces.iter().all(|s| s.format() == preferred) {
+            return Ok(preferred);
+        }
+        let formats: Vec<_> = surfaces
+            .iter()
+            .map(|s| match &s.inner {
+                SceneSurfaceInner::Wgpu { surface, .. } => {
+                    surface.get_capabilities(gpu.adapter()).formats
+                }
+                _ => vec![s.format()],
+            })
+            .collect();
+        let format = shared_scene_format(preferred, &formats).ok_or_else(|| {
+            RenderError::SurfaceCreation(format!("No common scene output format: {formats:?}"))
+        })?;
+        for surface in surfaces {
+            surface.match_format(gpu, format)?;
+        }
+        Ok(format)
+    }
+
+    /// Match a newly attached output to the running scene before its first draw.
+    pub fn match_format(&mut self, gpu: &GpuContext, format: wgpu::TextureFormat) -> Result<()> {
+        if self.format() == format {
+            return Ok(());
+        }
+        if let SceneSurfaceInner::Wgpu { surface, config } = &mut self.inner
+            && surface
+                .get_capabilities(gpu.adapter())
+                .formats
+                .contains(&format)
+        {
+            config.format = format;
+            surface.configure(gpu.device(), config);
+            return Ok(());
+        }
+        Err(RenderError::SurfaceCreation(format!(
+            "Output does not support the running scene's format {format:?}"
+        )))
     }
 
     /// Reconfigures the swapchain after a resize or DPI change.
@@ -15693,6 +15753,16 @@ fn dynamic_to_vec3(dv: &DynamicValue, user_props: &BTreeMap<String, Value>) -> O
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scene_outputs_share_a_format_despite_different_driver_preferences() {
+        use wgpu::TextureFormat::{Bgra8Unorm as B, Rgba8Unorm as R};
+        let outputs = [vec![B, R], vec![R, B]];
+        assert_eq!(shared_scene_format(B, &outputs), Some(B));
+        assert_eq!(shared_scene_format(R, &outputs), Some(R));
+        assert_eq!(shared_scene_format(B, &[vec![B, R], vec![R]]), Some(R));
+        assert_eq!(shared_scene_format(B, &[vec![B], vec![R]]), None);
+    }
 
     #[test]
     fn a_solid_colour_layer_has_no_brightness() {
