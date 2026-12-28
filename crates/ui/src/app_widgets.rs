@@ -195,6 +195,11 @@ impl UiApp {
     pub(super) fn keep_widgets_running(&mut self) {
         if self.session.is_none() {
             crate::protocol::forget_widget_renderer();
+        } else if let Ok(mut known) = self.previews.wallpaper_workers.write() {
+            let now = self.supervisor.worker_ids();
+            if *known != now {
+                *known = now;
+            }
         }
         // Called on every turn of the event loop, so the files are not read each time.
         if Instant::now() < self.widgets.next_check || self.widgets.running() {
@@ -469,6 +474,25 @@ impl UiApp {
     pub(super) fn remove_widget(&mut self, id: &str) {
         let mut config = self.widgets.config();
         config.instances.retain(|i| i.id != id);
+        self.save_widgets(&config);
+        self.push_widgets_to_ui(false);
+    }
+
+    /// Puts a widget back that was just removed.
+    pub(super) fn restore_widget(&mut self, instance: Instance, place: Option<Place>) {
+        let mut config = self.widgets.config();
+        if config.instances.len() >= MAX_INSTANCES
+            || config.instances.iter().any(|i| i.id == instance.id)
+        {
+            return;
+        }
+        if let Some(place) = place.filter(|p| p.x.is_finite() && p.y.is_finite()) {
+            let mut places: Places = config::load(&self.widgets.paths.places);
+            places.places.insert(instance.id.clone(), place);
+            self.save_places(&places);
+        }
+        config.instances.push(instance);
+        config.sanitize();
         self.save_widgets(&config);
         self.push_widgets_to_ui(false);
     }

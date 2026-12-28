@@ -102,6 +102,12 @@ pub enum UiRequest {
     WidgetRemove {
         id: String,
     },
+    /// Undo a removal: the widget and its place as they were sent to the window.
+    #[cfg(windows)]
+    WidgetRestore {
+        instance: Box<frame_widgets::config::Instance>,
+        place: Option<frame_widgets::config::Place>,
+    },
     /// Line the widgets up again.
     WidgetsArrange,
     WidgetsOpenFolder,

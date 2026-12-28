@@ -7,7 +7,7 @@
     library: [], instances: [], places: {}, layouts: [], screens: [], broken: [],
     ownFonts: [], systemFonts: [], cities: [],
     mode: "desk", screen: null, sel: null, kind: "", set: "", query: "",
-    added: 0, seen: 0, px: 1, panel: "", want: null, desk: null,
+    added: 0, seen: 0, px: 1, panel: "", pictured: "",
   };
   const KINDS = ["clock", "calendar", "system", "media", "weather", "misc"];
   const el = (id) => document.getElementById(id);
@@ -91,11 +91,33 @@
     return p.monitor === screen.name || (screen.primary && !S.screens.some((s) => s.name === p.monitor));
   }
 
-  function deskPicture() {
+  // The picture behind everything: a frame of the wallpaper that runs, as sharp as the screen.
+  // Asked for anew when the tab opens, the screen is another or the wallpaper changes.
+  function refreshPicture() {
     const screen = screenNow();
-    const own = screen && window.__frameDeskPicture && window.__frameDeskPicture(screen.name);
-    return own || `widget-desk?v=${S.desk}`;
+    if (!screen) return;
+    S.pictured = screen.name;
+    const show = (src, next) => {
+      const img = new Image();
+      img.onload = () => {
+        if (S.pictured !== screen.name) return;
+        el("view-widgets").style.setProperty("--desk", `url("${src}")`);
+        readColours(img);
+      };
+      img.onerror = () => { if (next) show(next); };
+      img.src = src;
+    };
+    // Where the wallpaper gives no frame, its preview has to do.
+    const preview = window.__frameDeskPicture && window.__frameDeskPicture(screen.name);
+    show(`widget-desk?m=${encodeURIComponent(screen.name)}&v=${Date.now().toString(36)}`, preview);
   }
+  let pictureTimers = [];
+  // A new wallpaper needs a moment until it is there; a heavy scene needs a longer one.
+  window.__frameWidgetsWallpaper = () => {
+    if (!el("view-widgets").classList.contains("is-active")) return;
+    pictureTimers.forEach(clearTimeout);
+    pictureTimers = [900, 3500].map((ms) => setTimeout(refreshPicture, ms));
+  };
 
   function fitStage() {
     const screen = screenNow();
@@ -135,7 +157,6 @@
     const screen = screenNow();
     if (!screen) return;
     const stage = el("wd-stage");
-    stage.style.backgroundImage = `url("${deskPicture()}")`;
     const shown = S.instances.filter((i) => widgetOf(i) && onScreen(i, screen));
     const old = new Map([...stage.querySelectorAll(".wd-item")].map((n) => [n.dataset.id, n]));
     for (const i of shown) {
@@ -242,6 +263,12 @@
   function moveByKey(e) {
     const i = S.instances.find((x) => x.id === e.currentTarget.dataset.id);
     if (!i) return;
+    if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+      e.preventDefault();
+      const b = e.currentTarget.getBoundingClientRect();
+      widgetMenu(i, b.left + b.width / 2, b.top + b.height / 2);
+      return;
+    }
     if (e.key === "Delete") {
       e.preventDefault();
       remove(i.id);
@@ -259,10 +286,94 @@
     keyTimer = setTimeout(() => sendPlace(i.id), 250);
   }
 
+  let removed = null;
+  let undoTimer = 0;
   function remove(id) {
     flush();
+    const i = S.instances.find((x) => x.id === id);
+    if (!i) return;
+    removed = { instance: i, place: S.places[id] || null };
     if (S.sel === id) S.sel = null;
     post({ cmd: "widgetRemove", id });
+    const w = widgetOf(i);
+    const line = el("wd-undo");
+    line.firstChild.textContent = t("widgets.removed", "{name} removed", { name: w ? nameOf(w) : i.widget });
+    line.hidden = false;
+    clearTimeout(undoTimer);
+    undoTimer = setTimeout(() => { line.hidden = true; }, 9000);
+  }
+  function undo() {
+    if (!removed) return;
+    S.sel = removed.instance.id;
+    post({ cmd: "widgetRestore", ...removed });
+    removed = null;
+    el("wd-undo").hidden = true;
+  }
+
+  // ------------------------------------------------------------------ the right button
+
+  // `items`: [text, what to do, how it looks], or null for a line between them.
+  function menuAt(x, y, items) {
+    closePopover();
+    const list = node("div", { class: "ctx-menu wd-menu", role: "menu" }, ...items.filter((i, n) => i || n).map((item) =>
+      (item ? node("button", { class: `ctx-item${item[2] ? ` ${item[2]}` : ""}`, role: "menuitem", text: item[0], onclick: () => { closePopover(); item[1](); } })
+        : node("div", { class: "ctx-sep" }))));
+    document.body.append(list);
+    open = list;
+    const b = list.getBoundingClientRect();
+    list.style.left = `${Math.max(6, Math.min(x, window.innerWidth - b.width - 6))}px`;
+    list.style.top = `${Math.max(6, Math.min(y, window.innerHeight - b.height - 6))}px`;
+    list.addEventListener("keydown", (e) => {
+      const all = [...list.querySelectorAll("button")];
+      const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      all[(all.indexOf(document.activeElement) + step + all.length) % all.length].focus();
+    });
+    list.querySelector("button").focus({ preventScroll: true });
+  }
+
+  function widgetMenu(i, x, y) {
+    select(i.id);
+    const w = widgetOf(i);
+    const flip = (key, at) => () => {
+      i[at] = !i[at];
+      flush();
+      post({ cmd: "widgetChange", id: i.id, [key]: i[at] });
+      renderStage();
+      renderPanel();
+    };
+    const put = (across) => () => {
+      const screen = screenNow();
+      const p = placeOf(i, screen);
+      const middle = across ? { x: (screen.workWidth - w.size[0] * i.scale) / 2 } : { y: (screen.workHeight - w.size[1] * i.scale) / 2 };
+      S.places[i.id] = { ...p, monitor: screen.name, ...middle };
+      fitStage();
+      sendPlace(i.id);
+    };
+    menuAt(x, y, [
+      [t("widgets.duplicate", "Duplicate"), () => { flush(); post({ cmd: "widgetDuplicate", id: i.id }); }],
+      [i.enabled ? t("widgets.hide", "Hide") : t("widgets.show", "Show on desktop"), flip("enabled", "enabled")],
+      [i.locked ? t("widgets.unlock", "Unlock") : t("widgets.locked", "Lock in place"), flip("locked", "locked")],
+      [t("widgets.onTop", "Keep on top of windows"), flip("topmost", "topmost"), i.topmost ? "is-on" : ""],
+      null,
+      ...(i.locked ? [] : [
+        [t("widgets.centreAcross", "Centre across"), put(true)],
+        [t("widgets.centreDown", "Centre down"), put(false)],
+      ]),
+      ...(i.scale === 1 ? [] : [[t("widgets.fullSize", "Size 100%"), () => { i.scale = 1; fitStage(); syncPanel(i); change(i.id, { scale: 1 }); }]]),
+      null,
+      [t("widgets.remove", "Remove"), () => remove(i.id), "is-danger"],
+    ].filter((item, n, all) => item || (all[n - 1] && n > 0)));
+  }
+
+  function deskMenu(x, y) {
+    menuAt(x, y, [
+      [t("widgets.addWidgets", "Add widgets"), () => show("library")],
+      ...(S.instances.length ? [[t("widgets.arrange", "Line them up"), () => post({ cmd: "widgetsArrange" })]] : []),
+      null,
+      [t("widgets.openFolder", "Widgets folder"), () => post({ cmd: "widgetsOpenFolder" })],
+    ]);
   }
 
   // ---------------------------------------------------------------- the panel
@@ -423,7 +534,6 @@
         class: `wd-look${o.id === w.id ? " is-now" : ""}`, title: nameOf(o), "aria-label": nameOf(o),
         onclick: () => { if (o.id !== i.widget) { flush(); post({ cmd: "widgetSwap", id: i.id, widget: o.id }); } },
       }, node("img", { src: shot(o, Math.min(1, 150 / o.size[0], 96 / o.size[1]) * dpr()), alt: "", loading: "lazy", draggable: "false" }))));
-    strip.style.backgroundImage = `url("${deskPicture()}")`;
     requestAnimationFrame(() => {
       const now = strip.querySelector(".is-now");
       if (now) strip.scrollLeft = now.offsetLeft - strip.clientWidth / 2 + now.offsetWidth / 2;
@@ -479,47 +589,42 @@
 
   // Colours that go with the picture on the desktop: its strongest hue, light and dark.
   let fromPicture = [];
-  function readPicture() {
-    const img = new Image();
-    S.picture = deskPicture();
-    img.onload = () => {
-      const c = document.createElement("canvas");
-      [c.width, c.height] = [64, 40];
-      const g = c.getContext("2d", { willReadFrequently: true });
-      g.drawImage(img, 0, 0, 64, 40);
-      const data = g.getImageData(0, 0, 64, 40).data;
-      const hues = Array.from({ length: 24 }, () => [0, 0]);
-      let light = 0;
-      for (let p = 0; p < data.length; p += 4) {
-        const [r, gr, b] = [data[p] / 255, data[p + 1] / 255, data[p + 2] / 255];
-        const [hi, lo] = [Math.max(r, gr, b), Math.min(r, gr, b)];
-        light += r * 0.3 + gr * 0.59 + b * 0.11;
-        if (hi - lo < 0.12) continue;
-        const h = (hi === r ? (gr - b) / (hi - lo) + 6 : hi === gr ? (b - r) / (hi - lo) + 2 : (r - gr) / (hi - lo) + 4) * 60 % 360;
-        const slot = hues[Math.floor(h / 15) % 24];
-        slot[0] += (hi - lo) * hi;
-        slot[1] = h;
-      }
-      light /= data.length / 4;
-      const main = hues.slice().sort((a, b) => b[0] - a[0])[0];
-      const hex = (h, s, l) => {
-        const f = (n) => {
-          const k = (n + h / 30) % 12;
-          const v = l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1));
-          return Math.round(v * 255).toString(16).padStart(2, "0");
-        };
-        return `#${f(0)}${f(8)}${f(4)}`;
+  function readColours(img) {
+    const c = document.createElement("canvas");
+    [c.width, c.height] = [64, 40];
+    const g = c.getContext("2d", { willReadFrequently: true });
+    g.drawImage(img, 0, 0, 64, 40);
+    const data = g.getImageData(0, 0, 64, 40).data;
+    const hues = Array.from({ length: 24 }, () => [0, 0]);
+    let light = 0;
+    for (let p = 0; p < data.length; p += 4) {
+      const [r, gr, b] = [data[p] / 255, data[p + 1] / 255, data[p + 2] / 255];
+      const [hi, lo] = [Math.max(r, gr, b), Math.min(r, gr, b)];
+      light += r * 0.3 + gr * 0.59 + b * 0.11;
+      if (hi - lo < 0.12) continue;
+      const h = (hi === r ? (gr - b) / (hi - lo) + 6 : hi === gr ? (b - r) / (hi - lo) + 2 : (r - gr) / (hi - lo) + 4) * 60 % 360;
+      const slot = hues[Math.floor(h / 15) % 24];
+      slot[0] += (hi - lo) * hi;
+      slot[1] = h;
+    }
+    light /= data.length / 4;
+    const main = hues.slice().sort((a, b) => b[0] - a[0])[0];
+    const hex = (h, s, l) => {
+      const f = (n) => {
+        const k = (n + h / 30) % 12;
+        const v = l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+        return Math.round(v * 255).toString(16).padStart(2, "0");
       };
-      const h = main[0] > 4 ? main[1] : 40;
-      const pairs = [
-        [hex(h, 0.3, 0.96), hex(h, 0.8, 0.7)],
-        [hex(h, 0.3, 0.96), hex((h + 180) % 360, 0.8, 0.68)],
-        [hex(h, 0.5, 0.12), hex(h, 0.75, 0.32)],
-      ];
-      fromPicture = light > 0.62 ? [pairs[2], pairs[0], pairs[1]] : pairs;
-      if (S.panel === "all") renderPanel();
+      return `#${f(0)}${f(8)}${f(4)}`;
     };
-    img.src = S.picture;
+    const h = main[0] > 4 ? main[1] : 40;
+    const pairs = [
+      [hex(h, 0.3, 0.96), hex(h, 0.8, 0.7)],
+      [hex(h, 0.3, 0.96), hex((h + 180) % 360, 0.8, 0.68)],
+      [hex(h, 0.5, 0.12), hex(h, 0.75, 0.32)],
+    ];
+    fromPicture = light > 0.62 ? [pairs[2], pairs[0], pairs[1]] : pairs;
+    if (S.panel === "all" && !el("wd-panel").contains(document.activeElement)) renderPanel();
   }
 
   function allPanel() {
@@ -625,7 +730,6 @@
     const wall = el("wd-wall");
     wall.replaceChildren(...[...groups].sort(([a], [b]) => setName(a).localeCompare(setName(b))).map(([name, list]) => {
       const board = node("div", { class: "wd-board" }, ...list.map(piece));
-      board.style.backgroundImage = `url("${deskPicture()}")`;
       return node("section", {},
         name ? node("header", {}, node("h2", { text: setName(name) }),
           node("button", { class: "win-btn", text: t("widgets.addSet", "Add the whole set"), onclick: (e) => add(list.map((w) => w.id), e.currentTarget) })) : null,
@@ -670,9 +774,14 @@
     const desk = S.mode === "desk";
     el("wd-desk-bar").hidden = !desk;
     el("wd-lib-bar").hidden = desk;
+    for (const [id, on] of [["wd-go-desk", desk], ["wd-go-library", !desk]]) {
+      el(id).classList.toggle("is-active", on);
+      el(id).setAttribute("aria-selected", on ? "true" : "false");
+    }
+    el("wd-see").hidden = !S.added;
     const screen = screenNow();
     el("wd-screen").replaceChildren(...(S.screens.length > 1 && screen
-      ? [screenSelect(screen.name, (name) => { S.screen = name; S.sel = null; renderStage(); renderPanel(); })] : []));
+      ? [screenSelect(screen.name, (name) => { S.screen = name; S.sel = null; renderStage(); renderPanel(); refreshPicture(); })] : []));
     el("wd-arrange").hidden = !S.instances.length;
     el("wd-added").textContent = S.added ? t("widgets.addedCount", "{count} added", { count: S.added }) : "";
   }
@@ -682,11 +791,11 @@
     closePopover();
     S.mode = mode;
     S.added = 0;
-    el("wd-stage-room").hidden = mode !== "desk";
-    el("wd-lib").hidden = mode !== "library";
-    el("wd-panel").hidden = mode !== "desk";
+    const desk = mode === "desk";
+    el("wd-stage-room").hidden = el("wd-panel").hidden = el("wd-split").hidden = !desk;
+    el("wd-lib").hidden = desk;
     render();
-    if (mode === "library") el("wd-search").focus();
+    if (!desk) el("wd-search").focus();
   }
 
   function render() {
@@ -719,15 +828,14 @@
     for (const tab of document.querySelectorAll('[data-view="widgets"]')) tab.hidden = false;
     el("nav-widget-count").textContent = String(S.instances.length);
     if (el("view-widgets").classList.contains("is-active")) {
-      if (S.picture !== deskPicture()) readPicture();
+      if (screenNow() && S.pictured !== screenNow().name) refreshPicture();
       if (S.mode === "library" && !state.library) renderBar();
       else render();
     }
   };
 
   window.__frameWidgetsOpened = () => {
-    S.desk = Date.now().toString(36);
-    readPicture();
+    refreshPicture();
     render();
     // The folder and the desktop may have changed since.
     post({ cmd: "widgetsState" });
@@ -736,7 +844,58 @@
 
   el("wd-open-library").addEventListener("click", () => show("library"));
   el("wd-empty-add").addEventListener("click", () => show("library"));
-  el("wd-back").addEventListener("click", () => show("desk"));
+  el("wd-see").addEventListener("click", () => show("desk"));
+  el("wd-go-desk").addEventListener("click", () => { if (S.mode !== "desk") show("desk"); });
+  el("wd-go-library").addEventListener("click", () => { if (S.mode !== "library") show("library"); });
+  el("wd-undo").lastElementChild.addEventListener("click", undo);
+  document.addEventListener("keydown", (e) => {
+    if (!el("view-widgets").classList.contains("is-active") || open) return;
+    const writing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+    if (e.key === "Escape" && S.mode === "library") show("desk");
+    if (e.ctrlKey && e.key.toLowerCase() === "z" && !writing && removed) { e.preventDefault(); undo(); }
+  });
+  el("wd-stage-room").addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    const item = e.target.closest(".wd-item");
+    const i = item && S.instances.find((x) => x.id === item.dataset.id);
+    if (i) widgetMenu(i, e.clientX, e.clientY);
+    else deskMenu(e.clientX, e.clientY);
+  });
+
+  // The panel is as wide as its user likes; a double click gives back the usual width.
+  const WIDTH_KEY = "frame.widgets.panelWidth";
+  const setWidth = (width, keep) => {
+    const most = Math.max(300, Math.min(760, window.innerWidth - 420));
+    const now = width ? Math.round(Math.min(most, Math.max(300, width))) : 0;
+    el("wd-panel").style.width = now ? `${now}px` : "";
+    if (!keep) return;
+    try { localStorage.setItem(WIDTH_KEY, String(now)); } catch (_) { /* kept until the window closes */ }
+  };
+  try { setWidth(Number(localStorage.getItem(WIDTH_KEY)) || 0); } catch (_) { /* the usual width */ }
+  const split = el("wd-split");
+  const outward = () => (document.documentElement.dir === "rtl" ? 1 : -1);
+  split.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    split.setPointerCapture(e.pointerId);
+    split.classList.add("is-held");
+    const [from, width] = [e.clientX, el("wd-panel").offsetWidth];
+    const move = (m) => setWidth(width + (m.clientX - from) * outward());
+    const end = () => {
+      split.removeEventListener("pointermove", move);
+      split.removeEventListener("pointerup", end);
+      split.removeEventListener("pointercancel", end);
+      split.classList.remove("is-held");
+      setWidth(el("wd-panel").offsetWidth, true);
+    };
+    split.addEventListener("pointermove", move);
+    split.addEventListener("pointerup", end);
+    split.addEventListener("pointercancel", end);
+  });
+  split.addEventListener("dblclick", () => setWidth(0, true));
+  split.addEventListener("keydown", (e) => {
+    const step = { ArrowLeft: -20, ArrowRight: 20 }[e.key];
+    if (step) { e.preventDefault(); setWidth(el("wd-panel").offsetWidth + step * outward(), true); }
+  });
   el("wd-arrange").addEventListener("click", () => post({ cmd: "widgetsArrange" }));
   el("wd-folder").addEventListener("click", () => post({ cmd: "widgetsOpenFolder" }));
   el("wd-search").addEventListener("input", (e) => { S.query = e.target.value; renderLibrary(); });

@@ -270,6 +270,13 @@ impl WallpaperSupervisor {
         }
     }
 
+    /// The processes that show wallpapers now.
+    #[cfg(windows)]
+    pub fn worker_ids(&self) -> Vec<u32> {
+        let children = self.workers.values().filter_map(|slot| slot.child.as_ref());
+        children.map(Child::id).collect()
+    }
+
     /// Lets `child` end when the app does.
     #[cfg(windows)]
     pub fn adopt(&self, child: &Child) {

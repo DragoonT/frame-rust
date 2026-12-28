@@ -818,7 +818,6 @@
 
   // What a display shows now, for the Widgets tab; null when that is Windows' own picture.
   window.__frameDeskPicture = function (deviceName) {
-    if (!state.settings || state.settings.syncWindowsWallpaper) return null;
     if (!state.status || (state.status.state !== "running" && state.status.state !== "paused")) return null;
     const monitor = state.monitors.find((m) => m.deviceName === deviceName);
     const wp = monitor && state.library.find((w) => w.normKey === normPath(monitor.assignedPath));
@@ -831,7 +830,10 @@
     const before = pills();
     state.status = status || state.status;
     // A worker that died takes "Playing" off its card.
-    if (pills() !== before) renderGrid();
+    if (pills() !== before) {
+      renderGrid();
+      if (window.__frameWidgetsWallpaper) window.__frameWidgetsWallpaper();
+    }
     renderTopLiveStatus();
     renderStatusbar();
     recordStreamNetworkTelemetry(state.status);

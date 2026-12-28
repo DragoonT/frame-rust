@@ -3944,6 +3944,8 @@ impl UiApp {
             #[cfg(windows)]
             UiRequest::WidgetDuplicate { id } => self.duplicate_widget(&id),
             #[cfg(windows)]
+            UiRequest::WidgetRestore { instance, place } => self.restore_widget(*instance, place),
+            #[cfg(windows)]
             UiRequest::WidgetMove { id, monitor, x, y } => self.move_widget(&id, monitor, x, y),
             #[cfg(windows)]
             UiRequest::WidgetLayoutSave { name } => self.save_widget_layout(&name),

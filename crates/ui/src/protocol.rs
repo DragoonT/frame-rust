@@ -135,6 +135,9 @@ pub struct PreviewRegistry {
     /// Where the widgets' files are, for their previews.
     #[cfg(windows)]
     pub widgets_data: Arc<RwLock<Option<PathBuf>>>,
+    /// The processes whose windows are the desktop's picture.
+    #[cfg(windows)]
+    pub wallpaper_workers: Arc<RwLock<Vec<u32>>>,
 }
 
 impl PreviewRegistry {
@@ -240,7 +243,7 @@ pub fn serve_ui_request(
                     return serve_widget_font(&percent_decode(family));
                 }
                 if other == "widget-desk" {
-                    return serve_desk();
+                    return serve_desk(previews, query);
                 }
             }
             if let Some(encoded_key) = other.strip_prefix("preview/") {
@@ -1045,19 +1048,58 @@ fn serve_widget_font(family: &str) -> Response<Cow<'static, [u8]>> {
     }
 }
 
-/// The picture Windows shows on the desktop, made smaller.
+/// What a monitor (`m` in the query) shows: a frame of the wallpaper that runs there, else the
+/// picture Windows keeps on the desktop.
 #[cfg(windows)]
-fn serve_desk() -> Response<Cow<'static, [u8]>> {
-    let made = crate::static_wallpaper::windows_wallpaper()
-        // By its contents: Windows keeps its copy without an extension.
-        .and_then(|path| {
-            let reader = image::ImageReader::open(path).ok()?;
-            reader.with_guessed_format().ok()?.decode().ok()
+fn serve_desk(previews: &PreviewRegistry, query: Option<&str>) -> Response<Cow<'static, [u8]>> {
+    let monitor = query
+        .and_then(|q| q.split('&').find_map(|kv| kv.strip_prefix("m=")))
+        .map(percent_decode)
+        .unwrap_or_default();
+    let workers = previews
+        .wallpaper_workers
+        .read()
+        .map(|ids| ids.clone())
+        .unwrap_or_default();
+    let running = !workers.is_empty();
+    let frame = workers
+        .into_iter()
+        .flat_map(frame_desktop_host::transition::capture_wallpaper_windows)
+        .find(|picture| picture.monitor == monitor)
+        .and_then(|mut picture| {
+            for pixel in picture.bgra.as_chunks_mut::<4>().0 {
+                pixel.swap(0, 2);
+                pixel[3] = 255;
+            }
+            // Nothing drawn yet, or a window that does not give its contents away.
+            let lit = |pixel: &[u8; 4]| pixel[..3].iter().any(|c| *c > 6);
+            if !picture.bgra.as_chunks::<4>().0.iter().step_by(97).any(lit) {
+                return None;
+            }
+            image::RgbaImage::from_raw(picture.width, picture.height, picture.bgra)
+        })
+        .map(image::DynamicImage::from);
+    if frame.is_none() && running {
+        // Windows' own picture would be another one; the window knows the wallpaper's preview.
+        return not_found("The wallpaper gives no picture");
+    }
+    let made = frame
+        .or_else(|| {
+            // By its contents: Windows keeps its copy without an extension.
+            let reader = image::ImageReader::open(crate::static_wallpaper::windows_wallpaper()?);
+            reader.ok()?.with_guessed_format().ok()?.decode().ok()
         })
         .and_then(|picture| {
-            let picture = picture.thumbnail(1600, 1600).into_rgb8();
+            let large = picture.width() > 2560 || picture.height() > 2560;
+            let picture = if large {
+                picture.resize(2560, 2560, image::imageops::FilterType::Triangle)
+            } else {
+                picture
+            };
             let mut jpeg = std::io::Cursor::new(Vec::new());
-            picture.write_to(&mut jpeg, image::ImageFormat::Jpeg).ok()?;
+            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 90)
+                .encode_image(&picture.into_rgb8())
+                .ok()?;
             Some(jpeg.into_inner())
         });
     match made {

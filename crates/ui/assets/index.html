@@ -978,17 +978,22 @@
       <main class="view view-split" id="view-widgets">
         <section class="library-pane">
           <div class="command-bar">
+            <div class="win-pivot wd-places" role="tablist">
+              <button class="win-seg is-active" id="wd-go-desk" role="tab" data-i18n="widgets.desk">Desktop</button>
+              <button class="win-seg" id="wd-go-library" role="tab" data-i18n="widgets.library">Library</button>
+            </div>
             <div class="wd-bar" id="wd-desk-bar">
               <span id="wd-screen"></span>
               <button class="win-btn" id="wd-arrange" data-i18n="widgets.arrange">Line them up</button>
               <button class="win-btn" id="wd-folder" data-i18n="widgets.openFolder">Widgets folder</button>
               <span class="wd-gap"></span>
+              <span class="wd-undo" id="wd-undo" role="status" hidden><span></span><button class="win-btn" data-i18n="widgets.undo">Undo</button></span>
               <button class="win-btn-accent" id="wd-open-library" data-i18n="widgets.addWidgets">Add widgets</button>
             </div>
             <div class="wd-bar" id="wd-lib-bar" hidden>
-              <button class="win-btn" id="wd-back" data-i18n="widgets.back">Back to the desktop</button>
-              <span id="wd-added" role="status"></span>
               <span class="wd-gap"></span>
+              <span id="wd-added" role="status"></span>
+              <button class="win-btn-accent" id="wd-see" data-i18n="widgets.see" hidden>See on the desktop</button>
               <input type="text" class="wd-text" id="wd-search" placeholder="Search widgets" data-i18n-placeholder="widgets.search" aria-label="Search widgets" data-i18n-aria-label="widgets.search" />
             </div>
           </div>
@@ -1004,6 +1009,7 @@
             <div class="wd-wall" id="wd-wall"></div>
           </div>
         </section>
+        <div class="wd-split" id="wd-split" role="separator" aria-orientation="vertical" tabindex="0" title="Drag to change the panel's width" data-i18n-title="widgets.splitTitle"></div>
         <aside class="inspector wd-panel" id="wd-panel"></aside>
       </main>
 

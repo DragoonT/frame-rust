@@ -490,7 +490,10 @@ Needs two displays of the same aspect ratio.
 - [ ] Settings, Hotkeys: add shortcuts for two playlists on one display and "next" on all; each works with the app in the tray, `Ctrl+C` is refused.
 
 ## Widgets (Windows)
-- [ ] Widgets tab: the picture is your desktop, with the wallpaper that runs. Add widgets opens the library; a click adds, Back shows it on the picture and on the desktop.
+- [ ] Widgets tab: the picture is your desktop, with the wallpaper that runs. The Library switch opens the library; a click adds, Desktop shows it on the picture and on the desktop.
+- [ ] The picture is sharp, and follows within a few seconds when another wallpaper is applied (video, scene, web, picture; also while paused).
+- [ ] Right click on a widget in the picture: duplicate, hide, lock, centre, remove; Undo or Ctrl+Z brings a removed one back to its place. Escape leaves the library.
+- [ ] The panel's edge can be dragged; its width is kept after a restart, a double click restores it.
 - [ ] Moving and sizing on the picture moves and sizes the real one within a second, and dragging on the desktop shows on the picture when the tab is opened again.
 - [ ] Panel: another design keeps the place; palettes, colours, a typeface, size and opacity show at once.
 - [ ] Under the pointer: faint, hidden. Click what is behind it. Lock. Keep on top.
