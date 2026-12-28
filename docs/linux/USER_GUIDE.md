@@ -108,7 +108,12 @@ Plasma wallpaper plugin so that icons stay visible and Plasma handles desktop cl
    worker if you restart Plasma or reselect Frame.
 
 The plugin uses a private Wayland display. If it is unavailable, the worker stops before
-creating any windows. Interactive wallpaper input is disabled.
+creating any windows.
+
+Mouse hover is experimental. Web and scene wallpapers can follow the pointer over the
+exposed desktop. Plasma keeps clicks, dragging and scrolling. Hover support depends on
+the Plasma version and desktop layout. Some wallpapers keep their last pointer position
+when you move to another screen.
 
 When Plasma only accepts shared-memory buffers, video wallpapers can render on a GPU
 with Mesa surfaceless EGL and OpenGL 4.5. Frame copies the finished frames into shared

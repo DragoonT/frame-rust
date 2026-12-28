@@ -295,6 +295,7 @@
   - "Free GPU memory when paused" keeps the last picture on screen always; before, the wallpaper vanished unless "Create wallpaper cache" was on (#293). Checked on the desktop with `2370927443`, old and new build.
   - New, off by default, Windows only: "Pause while an app is in use" (#299, #307) and "Pause all displays together" (#307). The first was checked on the desktop; the second only by tests, as there was one display.
   - The clips of `MDLA0007` models are all read, not only the first, so the dancer of `3042809339` dances (#243).
+  - Parts of a 3D model that let things through are drawn after its solid parts, so the eyes and the hair of `3042809339` stay behind the face (#243). Its depth is still not written: a model drawn later can cover it from behind.
 
 ## Next Up
 - **Pose of `3042809339`**: a click on the dancer should play a pose. `getAnimation()` of an animation layer is not there for scripts yet.
