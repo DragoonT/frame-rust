@@ -1179,7 +1179,9 @@
     const number = ++pageRequest;
     list.expect = number;
     const hit = pageCache.get(key);
-    if (!fresh && hit && Date.now() - hit.at < PAGE_CACHE_MS) {
+    // Random pages are for something new each time.
+    const random = payload.cmd === "fetchWorkshop" && payload.query.sort === "random";
+    if (!fresh && !random && hit && Date.now() - hit.at < PAGE_CACHE_MS) {
       const ids = new Set(state.library.map((w) => w.id));
       hit.res.items.forEach((item) => { item.installed = ids.has(item.id); });
       list.expect = 0;
@@ -3885,6 +3887,7 @@
   function formatNum(v) { return Number.isInteger(v) ? String(v) : v.toFixed(2); }
 
   function renderDisplays() {
+    if (typesRotationTime(document.getElementById("displays-list"))) return;
     const curMode = (state.settings && state.settings.displayMode) || "per_monitor";
     document.querySelectorAll("#display-mode-pivot .win-seg").forEach((b) => {
       b.classList.toggle("is-active", b.dataset.displayMode === curMode);
@@ -4046,21 +4049,7 @@
     const intSel = document.createElement("select");
     intSel.className = "win-select win-select-sm";
     intSel.setAttribute("aria-label", t("displays.playlistInterval", "Rotation interval"));
-    const intOpts = [
-      ["", t("displays.intervalInherit", "Global Timer")],
-      ["0", t("settings.rotate.off", "Off")],
-      ["5", t("settings.rotate.5", "Every 5 minutes")],
-      ["15", t("settings.rotate.15", "Every 15 minutes")],
-      ["30", t("settings.rotate.30", "Every 30 minutes")],
-      ["60", t("settings.rotate.60", "Every 1 hour")],
-    ];
-    for (const [val, lbl] of intOpts) {
-      const opt = document.createElement("option");
-      opt.value = val;
-      opt.textContent = lbl;
-      intSel.appendChild(opt);
-    }
-    intSel.value = curInterval;
+    fillRotationTimes(intSel, curInterval, true);
     intSel.disabled = curPlaylist === "__off__";
 
     const commit = () => {
@@ -4075,7 +4064,7 @@
       });
     };
     plSel.addEventListener("change", commit);
-    intSel.addEventListener("change", commit);
+    onRotationTime(intSel, commit);
 
     const nextBtn = document.createElement("button");
     nextBtn.type = "button";
@@ -4091,6 +4080,78 @@
     return wrap;
   }
 
+  /** Lists the rotation times in `select` with `minutes` picked, also one the user typed. */
+  function fillRotationTimes(select, minutes, inherit = false) {
+    const times = [
+      ["0", t("settings.rotate.off", "Off")],
+      ["5", t("settings.rotate.5", "Every 5 minutes")],
+      ["15", t("settings.rotate.15", "Every 15 minutes")],
+      ["30", t("settings.rotate.30", "Every 30 minutes")],
+      ["60", t("settings.rotate.60", "Every 1 hour")],
+    ];
+    if (inherit) times.unshift(["", t("displays.intervalInherit", "Global Timer")]);
+    if (!times.some(([value]) => value === minutes)) {
+      const count = Number(minutes);
+      times.push([minutes, count % 60 === 0
+        ? t("settings.rotate.hours", "Every {count} hours", { count: count / 60 })
+        : t("settings.rotate.minutes", "Every {count} min", { count })]);
+    }
+    times.push(["custom", t("settings.rotate.custom", "Custom time…")]);
+    select.replaceChildren(...times.map(([value, label]) => new Option(label, value)));
+    select.value = minutes;
+    select.dataset.saved = minutes;
+  }
+
+  /** Calls `done` when a time is picked in `select`, or typed after "Custom time…". */
+  function onRotationTime(select, done) {
+    select.addEventListener("change", () => {
+      if (select.value !== "custom") {
+        select.dataset.saved = select.value;
+        done();
+        return;
+      }
+      // The list keeps its old time until there is a new one: other settings are saved with it.
+      const inherit = select.options[0].value === "";
+      select.value = select.dataset.saved;
+      const box = document.createElement("span");
+      box.className = "rotation-custom";
+      const input = document.createElement("input");
+      input.type = "number";
+      input.className = "win-input";
+      input.min = 1;
+      input.max = 1440;
+      input.placeholder = "1–1440";
+      const label = t("settings.rotate.unit", "minutes");
+      input.setAttribute("aria-label", label);
+      const unit = document.createElement("span");
+      unit.textContent = label;
+      box.append(input, unit);
+      select.hidden = true;
+      select.after(box);
+      input.focus();
+      const close = (keep) => {
+        if (!box.isConnected) return;
+        const minutes = Math.round(Number(input.value));
+        box.remove();
+        select.hidden = false;
+        if (!keep || !(minutes >= 1)) return;
+        fillRotationTimes(select, String(Math.min(minutes, 1440)), inherit);
+        done();
+      };
+      input.addEventListener("keydown", (e) => {
+        if (e.key !== "Enter" && e.key !== "Escape") return;
+        e.preventDefault();
+        e.stopPropagation();
+        close(e.key === "Enter");
+        select.focus();
+      });
+      input.addEventListener("blur", () => close(true));
+    });
+  }
+
+  /** Whether a time is being typed inside `parent`, which must not be drawn again meanwhile. */
+  const typesRotationTime = (parent) => Boolean(parent.querySelector(".rotation-custom"));
+
   function renderPerDisplayPlaylists() {
     const card = document.getElementById("per-display-playlists-card");
     const list = document.getElementById("per-display-playlists-list");
@@ -4100,6 +4161,7 @@
       return;
     }
     card.hidden = false;
+    if (typesRotationTime(list)) return;
     list.innerHTML = "";
     for (const m of state.monitors) {
       const row = document.createElement("div");
@@ -4227,7 +4289,7 @@
     document.getElementById("set-resume-audio").value = String(state.settings.resumeAudioMinutes || 0);
     const hotkeysEl = document.getElementById("set-global-hotkeys");
     if (hotkeysEl) hotkeysEl.checked = state.settings.globalHotkeysEnabled !== false;
-    document.getElementById("set-playlist-interval").value = String(state.settings.playlistIntervalMinutes || 0);
+    fillRotationTimes(document.getElementById("set-playlist-interval"), String(state.settings.playlistIntervalMinutes || 0));
     document.getElementById("set-playlist-fav").checked = Boolean(state.settings.playlistFavoritesOnly);
     document.getElementById("set-playlist-shuffle").checked = Boolean(state.settings.playlistShuffle);
     document.getElementById("set-playlist-on-start").checked = Boolean(state.settings.playlistChangeOnStart);
@@ -5702,7 +5764,8 @@
     document.getElementById("playlists-modal").addEventListener("click", (e) => {
       if (e.target.id === "playlists-modal") setPlaylistsOpen(false);
     });
-    for (const id of ["set-playlist-interval", "set-playlist-fav", "set-playlist-shuffle", "set-playlist-on-start"]) {
+    onRotationTime(document.getElementById("set-playlist-interval"), saveRotation);
+    for (const id of ["set-playlist-fav", "set-playlist-shuffle", "set-playlist-on-start"]) {
       document.getElementById(id).addEventListener("change", saveRotation);
     }
     for (const id of ["oled-enabled", "oled-max-minutes"]) {

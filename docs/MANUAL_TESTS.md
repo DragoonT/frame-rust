@@ -512,3 +512,5 @@ Needs two displays of the same aspect ratio.
 - [ ] Two displays, "Pause all displays together": a maximized window on either stops both.
 - [ ] Two displays with a wallpaper each: unplug one and plug it in again; its wallpaper is back within a few seconds and the other never restarted.
 - [ ] A portable copy of the previous release updates itself, starts again, and has one `.frame-rust-backup-*` folder.
+- [ ] Playlists, "Custom time…": type 1 and press Enter; the wallpaper changes after a minute. The time is still there after a restart.
+- [ ] Discover, Workshop, "Random": other wallpapers each time it is chosen; scrolling loads more; filters still apply.

@@ -298,6 +298,10 @@
   - The clips of `MDLA0007` models are all read, not only the first, so the dancer of `3042809339` dances (#243).
   - Parts of a 3D model that let things through are drawn after its solid parts, so the eyes and the hair of `3042809339` stay behind the face (#243). Its depth is still not written: a model drawn later can cover it from behind.
 
+- **Rotation time and random wallpapers** (discussion #303, 2026-12-28):
+  - "Custom time…" takes any number of minutes from 1 to 1440, for all displays or for one. Checked in a browser with sample data.
+  - Discover has "Random" for the Workshop: pages of the best rated wallpapers in a random order, none twice in one search. Checked against Steam.
+
 ## Next Up
 - **Pose of `3042809339`**: a click on the dancer should play a pose. `getAnimation()` of an animation layer is not there for scripts yet.
 - **`brightness` on image layers**: in test scenes Wallpaper Engine drew a textured layer the same with brightness 0, 0.5 and 1 (scene versions 1 and 5, HDR on and off). Only solid layers are changed so far (#197); check real wallpapers before changing images.
