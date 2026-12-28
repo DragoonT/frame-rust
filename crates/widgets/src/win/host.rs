@@ -1680,7 +1680,7 @@ pub fn run(options: Options) -> Result<(), String> {
             .max_seconds
             .map(|s| Instant::now() + Duration::from_secs(s)),
     };
-    host.values.names = names();
+    host.values.names = names(&host.language);
     host.values.language.clone_from(&host.language);
     host.reload();
     host.check_covered();

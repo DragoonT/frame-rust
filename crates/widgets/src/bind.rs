@@ -128,8 +128,8 @@ pub fn capitals(template: &str, values: &Values, local: impl Fn(&str) -> String)
         .into_iter()
         .map(|part| match part {
             Ok(plain) => plain.to_uppercase(),
-            // Our words are in the app's language, which need not be Windows'.
-            Err((path, format)) if path.starts_with("word.") || path.ends_with(".condition") => {
+            // Our words, days and months are in the app's language, which need not be Windows'.
+            Err((path, format)) if in_our_language(path) => {
                 let word = written(path, format, values);
                 if values.language.starts_with("tr") {
                     word.replace('i', "İ").to_uppercase()
@@ -149,6 +149,13 @@ pub fn capitals(template: &str, values: &Values, local: impl Fn(&str) -> String)
             Err((path, format)) => local(&written(path, format, values)),
         })
         .collect()
+}
+
+fn in_our_language(path: &str) -> bool {
+    path.ends_with(".condition")
+        || ["word.", "time", "week", "calendar."]
+            .iter()
+            .any(|start| path.starts_with(start))
 }
 
 /// A number written out or bound, or a sum of them such as `{audio.level} * 90 - 45`; 0 when
@@ -589,6 +596,13 @@ mod tests {
         values.text("settings.city", "izmir");
         let local = |text: &str| text.replace('i', "İ").to_uppercase();
         assert_eq!(capitals("in {settings.city}", &values, local), "IN İZMİR");
+        // English days on a Turkish Windows have no dotted capital.
+        values.names.days[usize::from(values.clock.weekday)] = "Friday".into();
+        values.language = "en".into();
+        assert_eq!(capitals("{time:dddd}", &values, local), "FRIDAY");
+        values.names.days[usize::from(values.clock.weekday)] = "Perşembe iki".into();
+        values.language = "tr".into();
+        assert_eq!(capitals("{time:dddd}", &values, local), "PERŞEMBE İKİ");
     }
 
     #[test]

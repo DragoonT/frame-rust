@@ -33,25 +33,42 @@ use super::weather::Weather;
 use crate::library;
 use crate::value::{Clock, Names, Value, Values};
 
-fn locale_text(kind: u32) -> Option<String> {
+/// Of the locale called `name`, or of the user's.
+fn locale_text(name: Option<&str>, kind: u32) -> Option<String> {
     let mut buffer = [0u16; 128];
-    // SAFETY: the buffer is given with its length; a null locale name is the user's.
-    let length = unsafe { GetLocaleInfoEx(PCWSTR::null(), kind, Some(&mut buffer)) };
+    let name: Option<Vec<u16>> = name.map(|n| n.encode_utf16().chain(Some(0)).collect());
+    let name = name.as_ref().map_or(PCWSTR::null(), |n| PCWSTR(n.as_ptr()));
+    // SAFETY: the buffer is given with its length and the name ends with a zero; a null one is the
+    // user's.
+    let length = unsafe { GetLocaleInfoEx(name, kind, Some(&mut buffer)) };
     (length > 1).then(|| String::from_utf16_lossy(&buffer[..length as usize - 1]))
 }
 
 /// The user's locale, such as `tr-TR`.
 #[must_use]
 pub fn user_language() -> String {
-    locale_text(LOCALE_SNAME).unwrap_or_else(|| "en".into())
+    locale_text(None, LOCALE_SNAME).unwrap_or_else(|| "en".into())
 }
 
-/// Month and day names in the user's language.
+/// Month and day names in the app's `language`, which need not be Windows'.
 #[must_use]
-pub fn names() -> Names {
+pub fn names(language: &str) -> Names {
+    let first = |tag: &str| tag.split(['-', '_']).next().unwrap_or("").to_lowercase();
+    // The user's own region of the same language stays: British days are not American ones.
+    let own = language.is_empty() || first(&user_language()) == first(language);
+    let locale = (!own).then_some(match first(language).as_str() {
+        "tr" => "tr-TR",
+        "es" => "es-ES",
+        "ru" => "ru-RU",
+        "zh" => "zh-CN",
+        "ar" => "ar-SA",
+        "fa" => "fa-IR",
+        // As the words are for a language the app does not have.
+        _ => "en-US",
+    });
     let mut names = Names::default();
     let fill = |slot: &mut String, kind: u32| {
-        if let Some(text) = locale_text(kind) {
+        if let Some(text) = locale_text(locale, kind) {
             *slot = text;
         }
     };
@@ -566,7 +583,21 @@ mod tests {
         assert!(number("disk.usage") > 0.0);
         assert!(number("system.uptime") > 1.0);
         assert!(values.clock.year >= 2026);
-        assert!(!names().months[0].is_empty());
+        // Whatever the language of this Windows is.
+        for (language, monday, december) in [
+            ("en", "Monday", "December"),
+            ("tr", "Pazartesi", "Aralık"),
+            ("es", "lunes", "diciembre"),
+            ("ru", "понедельник", "декабрь"),
+            ("zh-CN", "星期一", "十二月"),
+        ] {
+            let names = names(language);
+            assert_eq!(names.days[0].to_lowercase(), monday.to_lowercase());
+            assert_eq!(names.months[11].to_lowercase(), december.to_lowercase());
+        }
+        for language in ["ar", "fa"] {
+            assert!(!names(language).days[0].is_ascii(), "{language}");
+        }
         assert!(!user_language().is_empty());
         for (city, _) in crate::cities::CITIES {
             assert!(city_time(city).is_some(), "{city}");

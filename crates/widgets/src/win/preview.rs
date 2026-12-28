@@ -13,7 +13,6 @@ use crate::value::{Clock, HISTORY, Picture, Values, weekday_of};
 #[must_use]
 pub fn sample_values() -> Values {
     let mut values = Values::default();
-    values.names = super::sources::names();
     values.clock = Clock {
         year: 2026,
         month: 12,
@@ -198,6 +197,7 @@ pub fn draw(
     let mut values = sample_values();
     values.backdrop.clone_from(&sitting.backdrop);
     values.language.clone_from(&sitting.language);
+    values.names = super::sources::names(&sitting.language);
     if let Some([month, day, hour, minute]) = sitting.at {
         let clock = &mut values.clock;
         (clock.month, clock.day) = (month.clamp(1, 12), day.clamp(1, 31));
