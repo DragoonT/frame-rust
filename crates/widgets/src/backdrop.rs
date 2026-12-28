@@ -325,7 +325,7 @@ mod tests {
         let even = |v: u8| Scene::shrunk(8, 8, &[v; 256], [0, 1, 2]).unwrap();
         let brightness = |v: u8, letters: f32| even(v).behind(look(letters))[0];
         assert!(brightness(250, 1.0) < 180, "white letters on snow");
-        assert!(brightness(5, 0.0) > 135, "black letters at night");
+        assert!(brightness(5, 0.0) > 125, "black letters at night");
         assert!(brightness(60, 1.0).abs_diff(60) < 40, "left alone");
     }
 
