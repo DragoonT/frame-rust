@@ -253,6 +253,9 @@
     if (typeof window.__frameYouTubeLanguageChanged === "function") {
       window.__frameYouTubeLanguageChanged();
     }
+    if (typeof window.__frameWidgetsRedraw === "function") {
+      window.__frameWidgetsRedraw();
+    }
     if (typeof window.__frameMusicLanguageChanged === "function") {
       window.__frameMusicLanguageChanged();
     }
@@ -813,12 +816,24 @@
     renderAll();
   };
 
+  // What a display shows now, for the Widgets tab; null when that is Windows' own picture.
+  window.__frameDeskPicture = function (deviceName) {
+    if (!state.status || (state.status.state !== "running" && state.status.state !== "paused")) return null;
+    const monitor = state.monitors.find((m) => m.deviceName === deviceName);
+    const wp = monitor && state.library.find((w) => w.normKey === normPath(monitor.assignedPath));
+    if (!wp) return null;
+    return (wp.previewIsAnimated ? wp.previewThumbUrl : wp.previewUrl || wp.previewThumbUrl) || null;
+  };
+
   window.__frameReceiveStatus = function (status) {
     const pills = () => JSON.stringify([state.status.playingPaths, state.status.paused]);
     const before = pills();
     state.status = status || state.status;
     // A worker that died takes "Playing" off its card.
-    if (pills() !== before) renderGrid();
+    if (pills() !== before) {
+      renderGrid();
+      if (window.__frameWidgetsWallpaper) window.__frameWidgetsWallpaper();
+    }
     renderTopLiveStatus();
     renderStatusbar();
     recordStreamNetworkTelemetry(state.status);
@@ -4844,6 +4859,7 @@
     document.getElementById("view-library").classList.toggle("is-active", isLib);
     document.getElementById("view-discover").classList.toggle("is-active", viewName === "discover");
     document.getElementById("view-music").classList.toggle("is-active", viewName === "music");
+    document.getElementById("view-widgets").classList.toggle("is-active", viewName === "widgets");
     document.getElementById("view-youtube").classList.toggle("is-active", viewName === "youtube");
     document.getElementById("view-displays").classList.toggle("is-active", viewName === "displays");
     document.getElementById("view-settings").classList.toggle("is-active", viewName === "settings");
@@ -4852,6 +4868,8 @@
       renderGrid();
     } else if (viewName === "discover") {
       setDiscoverSource(state.discoverSource);
+    } else if (viewName === "widgets") {
+      if (window.__frameWidgetsOpened) window.__frameWidgetsOpened();
     } else if (viewName === "youtube") {
       if (window.__frameYouTubeTabOpened) window.__frameYouTubeTabOpened();
     } else if (viewName === "displays") {

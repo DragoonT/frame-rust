@@ -35,4 +35,5 @@ Community contributors submit changes exclusively through pull requests, which a
 - Network requests occur only for user-visible features:
   - Checking for new releases and downloading verified updates from GitHub Releases (`api.github.com` / `github.com`).
   - Browsing or downloading wallpapers when the user explicitly opens **Discover** (Steam Workshop, Wallhaven, NASA, Wikimedia, MotionBGs, Wallsflow) or imports a YouTube URL.
+  - Fetching the weather for the city set in a weather widget, only while such a widget is on the desktop (Open-Meteo).
 - No personal data or usage statistics are sent to the maintainer or any third party.

@@ -22,12 +22,95 @@ use crate::window::WindowsAccentPalette;
 use crate::workshop::WorkshopQuery;
 use crate::workshop::detect_workshop_dir;
 
+/// What to change of a widget on the desktop; what is absent stays.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+#[cfg_attr(not(windows), allow(dead_code))]
+pub struct WidgetChange {
+    /// Settings to set, by key.
+    pub settings: Option<std::collections::BTreeMap<String, serde_json::Value>>,
+    /// Back to the widget's own defaults.
+    pub reset_settings: bool,
+    pub scale: Option<f32>,
+    pub locked: Option<bool>,
+    pub topmost: Option<bool>,
+    pub enabled: Option<bool>,
+    pub opacity: Option<f32>,
+    pub click_through: Option<bool>,
+    /// `stay`, `fade` or `hide`, while the pointer is over it.
+    pub hover: Option<String>,
+}
+
 /// Incoming JSON message sent from `app.js` via `window.ipc.postMessage(...)`.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "cmd", rename_all = "camelCase")]
 pub enum UiRequest {
     /// Initial hydration request once the DOM has mounted.
     Bootstrap,
+    /// The Widgets tab asks for the gallery and what is on the desktop.
+    WidgetsState,
+    /// Put widgets of the library on a screen.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    WidgetsAdd {
+        widgets: Vec<String>,
+        monitor: Option<String>,
+    },
+    /// Change all of them at once.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    WidgetsChange {
+        #[serde(flatten)]
+        change: WidgetChange,
+    },
+    /// Another design in a widget's place.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    WidgetSwap {
+        id: String,
+        widget: String,
+    },
+    #[cfg_attr(not(windows), allow(dead_code))]
+    WidgetDuplicate {
+        id: String,
+    },
+    #[cfg_attr(not(windows), allow(dead_code))]
+    WidgetMove {
+        id: String,
+        monitor: String,
+        x: f32,
+        y: f32,
+    },
+    /// Keep the desktop as it is under a name, go back to one, or forget it.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    WidgetLayoutSave {
+        name: String,
+    },
+    #[cfg_attr(not(windows), allow(dead_code))]
+    WidgetLayoutLoad {
+        name: String,
+    },
+    #[cfg_attr(not(windows), allow(dead_code))]
+    WidgetLayoutRemove {
+        name: String,
+    },
+    /// Change a widget on the desktop.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    WidgetChange {
+        id: String,
+        #[serde(flatten)]
+        change: WidgetChange,
+    },
+    #[cfg_attr(not(windows), allow(dead_code))]
+    WidgetRemove {
+        id: String,
+    },
+    /// Undo a removal: the widget and its place as they were sent to the window.
+    #[cfg(windows)]
+    WidgetRestore {
+        instance: Box<frame_widgets::config::Instance>,
+        place: Option<frame_widgets::config::Place>,
+    },
+    /// Line the widgets up again.
+    WidgetsArrange,
+    WidgetsOpenFolder,
     /// Persist and apply the selected UI language immediately.
     SetLanguage {
         /// Language code (`"en"`, `"zh-CN"`, `"tr"`, `"es"`, `"ar"`, `"fa"`, or `"ru"`).

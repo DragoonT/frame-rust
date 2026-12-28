@@ -1,7 +1,9 @@
 # Project Progress
 
 ## Current Phase
-- **v3.5.0 (2026-12-27)** — built from `main` as a pre-release until the owner has tried it; notes in `docs/releases/v3.5.0.md`. The entries below marked unreleased are part of it.
+- **v3.6.0 (2026-12-28)** — released; notes in `docs/releases/v3.6.0.md`. The entries below marked unreleased are part of it.
+- **Unreleased (`feat/widgets`, 2026-12-28)** — desktop widgets (Windows): `crates/widgets` (format `widget.json`, Direct2D software drawing, data sources, 15 bundled OFL typefaces), `frame-tools widgets` (a layered window per widget: drag, snap, lock, keep on top, opacity, click-through, fade or hide under the pointer, hidden under full screen programs, live reload), and the Widgets tab: a picture of the desktop to arrange them on, a panel (other designs, palettes, colours, typefaces, size, behaviour), saved arrangements, and a library. 74 designs in 11 sets, drawn after real things; the first 26 were thrown away. Measured on this machine: five plain widgets 9 MB private and 0.4% of a core, six heavy ones with seconds 21 MB and 4.4%. Guide: `docs/widgets/FORMAT.md`. Driven end to end in the real app through the browser's debugging protocol; not tried by hand, on two monitors, or with music playing. Not done: sharing as one file, a visual editor, a gallery, launchers.
+- **v3.5.0 (2026-12-27)** — released; notes in `docs/releases/v3.5.0.md`. The entries below marked unreleased are part of it.
 - **Unreleased (2026-12-27)** — `#279`, lights: spot, point and directional lights now follow what Wallpaper Engine draws (measured on test scenes: within 2 levels of 255): colour times intensity, `(1 - d/r)^exponent`, the cone between the inner and outer half angles, direction along `+X` turned by `angles`, parents and visibility. The disk cache of translated shaders now includes our injected lighting code in its key. Not done, both in `3477054430`: distance fog is not applied to flat image layers (its moon is about 12% brighter), and our bloom spreads more onto the roof.
 - **Unreleased (2026-12-27)** — `#279`, text layers against Wallpaper Engine: blend modes that need a shader now apply to text (the clock's dots invert the moon; 2, 7 and 31 are not applied, as Wallpaper Engine shows black mode-31 text as black); vertically centred text stands half an ascender below the middle (checked with five fonts, one, two and three lines); `systemfont_<family>` loads that family instead of Segoe UI. Open from `#279`: the four spot lights of `3477054430` are drawn as point lights, so its roof is too bright and the cat too dim.
 - **Unreleased (2026-12-27)** — `#272`: an HTTP proxy setting for YouTube (`yt-dlp --proxy`, mpv `http-proxy`; checked through a local proxy, not behind a real restrictive network). `#248`: the library's sort, size, folder and filters are remembered; Ctrl/Shift picks several wallpapers for folders and playlists. `#260`: optional wallpaper change when the app starts; random order and rotating through all wallpapers already existed. `#275`: shortcuts of one's own for playlists per display (Windows). Not tried: the shortcuts with real key presses on two monitors, the start option with a player running.
@@ -300,6 +302,11 @@
 - **Rotation time and random wallpapers** (discussion #303, 2026-12-28):
   - "Custom time…" takes any number of minutes from 1 to 1440, for all displays or for one. Checked in a browser with sample data.
   - Discover has "Random" for the Workshop: pages of the best rated wallpapers in a random order, none twice in one search. Checked against Steam.
+
+- **Seven more widget sets and glass** (2026-12-28):
+  - Frost, Aura, Trace, Forms, Tube, Papercut and Blueprint: 45 widgets, 119 in all.
+  - Paints: the wallpaper behind, blurred (`glass`), and `grain`; radial gradients with a centre; glow around letters; shadows of shapes. See `docs/widgets/FORMAT.md`.
+  - Five glass widgets: 13.5 MB private and 0.4% of a core over a wallpaper that stands still, 17.6 MB and 1.9% over a moving scene. Not tried: two monitors, and the glass while a widget is dragged.
 
 ## Next Up
 - **Pose of `3042809339`**: a click on the dancer should play a pose. `getAnimation()` of an animation layer is not there for scripts yet.

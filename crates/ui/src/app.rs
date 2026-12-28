@@ -83,6 +83,9 @@ mod picker;
 mod trying;
 #[path = "app_upkeep.rs"]
 mod upkeep;
+#[cfg(windows)]
+#[path = "app_widgets.rs"]
+mod widgets_tab;
 
 /// Longest time between two looks at the rotation timers; listing the monitors has a cost.
 const ROTATION_CHECK_INTERVAL: Duration = Duration::from_secs(10);
@@ -287,7 +290,7 @@ impl UiSession {
                     .map_or_else(|| "en".to_string(), |guard| guard.clone());
                 // A folder preview can read hundreds of megabytes or build a video thumbnail;
                 // the window must not wait for that.
-                if req.uri().path().starts_with("/browse/") {
+                if req.uri().path().starts_with("/browse/") || req.uri().path() == "/widget-desk" {
                     let previews = previews.clone();
                     std::thread::spawn(move || {
                         responder.respond(serve_ui_request(&previews, &code, &req));
@@ -609,6 +612,8 @@ pub struct UiApp {
     pending_update: Option<PendingUpdate>,
     latest_update: Option<UpdateCheckResult>,
     upkeep: upkeep::Upkeep,
+    #[cfg(windows)]
+    widgets: widgets_tab::WidgetHost,
     we_installed: bool,
     watcher: WorkshopFolderWatcher,
     accent: WindowsAccentPalette,
@@ -730,6 +735,15 @@ impl UiApp {
         settings.start_with_windows = crate::autostart::reconcile_autostart_on_launch();
         crate::youtube::set_proxy(&settings.youtube_proxy);
         let previews = PreviewRegistry::default();
+        // The widgets' files sit next to the settings.
+        #[cfg(windows)]
+        let widgets_data = {
+            let data = config_path.parent().map(PathBuf::from).unwrap_or_default();
+            if let Ok(mut guard) = previews.widgets_data.write() {
+                *guard = Some(data.clone());
+            }
+            data
+        };
         let language = Arc::new(RwLock::new(settings.language.clone()));
         let supervisor = WallpaperSupervisor::new();
         #[cfg(windows)]
@@ -824,6 +838,8 @@ impl UiApp {
             pending_update: None,
             latest_update: None,
             upkeep: upkeep::Upkeep::new(check_updates_online),
+            #[cfg(windows)]
+            widgets: widgets_tab::WidgetHost::new(widgets_data),
             we_installed,
             watcher,
             accent,
@@ -1250,6 +1266,8 @@ impl UiApp {
                 self.receive_update_check(upd);
             }
             self.tick_upkeep();
+            #[cfg(windows)]
+            self.keep_widgets_running();
             let mut latest_prog: Option<UpdateDownloadProgress> = None;
             while let Ok(p) = self.update_progress_rx.try_recv() {
                 latest_prog = Some(p);
@@ -2110,6 +2128,8 @@ impl UiApp {
                     *guard = self.settings.language.clone();
                 }
                 self.sync_tray_language();
+                #[cfg(windows)]
+                self.restart_widgets();
                 self.save_settings();
                 self.push_state_to_ui(None);
             }
@@ -3134,6 +3154,8 @@ impl UiApp {
                 }
                 self.sync_global_hotkeys();
                 self.sync_tray_language();
+                #[cfg(windows)]
+                self.restart_widgets();
 
                 let save_res = self.settings.save(&self.config_path);
                 if old_extra != self.settings.extra_library_dirs
@@ -4008,6 +4030,51 @@ impl UiApp {
                     }));
                 }
             }
+            #[cfg(windows)]
+            UiRequest::WidgetsState => self.push_widgets_to_ui(true),
+            #[cfg(windows)]
+            UiRequest::WidgetsAdd { widgets, monitor } => {
+                self.add_widgets(&widgets, monitor.as_deref());
+            }
+            #[cfg(windows)]
+            UiRequest::WidgetsChange { change } => self.change_all_widgets(&change),
+            #[cfg(windows)]
+            UiRequest::WidgetSwap { id, widget } => self.swap_widget(&id, &widget),
+            #[cfg(windows)]
+            UiRequest::WidgetDuplicate { id } => self.duplicate_widget(&id),
+            #[cfg(windows)]
+            UiRequest::WidgetRestore { instance, place } => self.restore_widget(*instance, place),
+            #[cfg(windows)]
+            UiRequest::WidgetMove { id, monitor, x, y } => self.move_widget(&id, monitor, x, y),
+            #[cfg(windows)]
+            UiRequest::WidgetLayoutSave { name } => self.save_widget_layout(&name),
+            #[cfg(windows)]
+            UiRequest::WidgetLayoutLoad { name } => self.load_widget_layout(&name),
+            #[cfg(windows)]
+            UiRequest::WidgetLayoutRemove { name } => self.remove_widget_layout(&name),
+            #[cfg(windows)]
+            UiRequest::WidgetChange { id, change } => self.change_widget(&id, change),
+            #[cfg(windows)]
+            UiRequest::WidgetRemove { id } => self.remove_widget(&id),
+            #[cfg(windows)]
+            UiRequest::WidgetsArrange => self.arrange_widgets(),
+            #[cfg(windows)]
+            UiRequest::WidgetsOpenFolder => self.open_widgets_folder(),
+            // The widgets are drawn with Windows' own 2D drawing.
+            #[cfg(not(windows))]
+            UiRequest::WidgetsState
+            | UiRequest::WidgetsAdd { .. }
+            | UiRequest::WidgetsChange { .. }
+            | UiRequest::WidgetSwap { .. }
+            | UiRequest::WidgetDuplicate { .. }
+            | UiRequest::WidgetMove { .. }
+            | UiRequest::WidgetLayoutSave { .. }
+            | UiRequest::WidgetLayoutLoad { .. }
+            | UiRequest::WidgetLayoutRemove { .. }
+            | UiRequest::WidgetChange { .. }
+            | UiRequest::WidgetRemove { .. }
+            | UiRequest::WidgetsArrange
+            | UiRequest::WidgetsOpenFolder => {}
             UiRequest::OpenDisplaySettings => {
                 #[cfg(windows)]
                 let res = Command::new("explorer.exe")
