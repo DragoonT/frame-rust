@@ -22,6 +22,9 @@ const FILES: [&str; 5] = [
     "frame-rust.exe",
 ];
 
+/// Start of the name of the folder that keeps the version before an update.
+const BACKUP_PREFIX: &str = ".frame-rust-backup-";
+
 #[derive(Clone, Debug, Serialize)]
 pub struct Asset {
     pub name: String,
@@ -202,7 +205,7 @@ impl Drop for Prepared {
 impl Prepared {
     fn new(root: &Path) -> io::Result<Self> {
         let work = root.join(format!(
-            ".frame-rust-backup-{}-{}",
+            "{BACKUP_PREFIX}{}-{}",
             super::CURRENT_VERSION,
             std::process::id()
         ));
@@ -259,7 +262,31 @@ impl Prepared {
         }
         let _ = fs::remove_dir(new.join("bin"));
         let _ = fs::remove_dir(new);
+        self.drop_older_backups();
         Ok(())
+    }
+
+    /// Keeps the version before this one and no more: each takes over 100 MB. Removes only the files
+    /// an update puts there, so a folder with anything else in it stays.
+    fn drop_older_backups(&self) {
+        let Ok(entries) = fs::read_dir(&self.root) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let ours = entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(BACKUP_PREFIX);
+            if !ours || path == self.work || check_layout(&path).is_err() {
+                continue;
+            }
+            for name in FILES {
+                let _ = fs::remove_file(path.join(name));
+            }
+            let _ = fs::remove_dir(path.join("bin"));
+            let _ = fs::remove_dir(&path);
+        }
     }
 
     pub(crate) fn install(mut self, config: &crate::app::UiAppConfig) -> Result<(), String> {
@@ -331,6 +358,30 @@ mod tests {
         dir
     }
 
+    #[test]
+    fn only_the_last_backup_is_kept() {
+        let dir = fixture("backups");
+        let backup = |name: &str| {
+            let folder = dir.join(format!("{BACKUP_PREFIX}{name}"));
+            fs::create_dir_all(folder.join("bin")).unwrap();
+            for file in FILES {
+                fs::write(folder.join(file), b"older").unwrap();
+            }
+            folder
+        };
+        let older = backup("3.4.0-1");
+        let with_notes = backup("3.3.0-1");
+        fs::write(with_notes.join("notes.txt"), b"mine").unwrap();
+
+        let mut stage = Prepared::stage(&dir, &archive(&FILES)).unwrap();
+        stage.replace(|| Ok(())).unwrap();
+        assert!(!older.exists());
+        assert!(with_notes.join("notes.txt").exists());
+        assert_eq!(fs::read(stage.work.join("LICENSE")).unwrap(), b"old");
+        assert_eq!(fs::read(dir.join("user.txt")).unwrap(), b"keep");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
     fn archive(names: &[&str]) -> Vec<u8> {
         let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
         for name in names {
@@ -348,6 +399,21 @@ mod tests {
             assert!(Prepared::stage(&dir, &archive(names)).is_err());
         }
         assert_eq!(fs::read(dir.join("frame-rust.exe")).unwrap(), b"old");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// `FRAME_RUST_PORTABLE_ZIP=<zip of scripts/build-release.ps1> cargo test -- --ignored`
+    #[test]
+    #[ignore = "needs a built release archive"]
+    fn a_real_archive_is_unpacked_and_swapped_in() {
+        let zip = fs::read(std::env::var("FRAME_RUST_PORTABLE_ZIP").unwrap()).unwrap();
+        let dir = fixture("real");
+        let mut stage = Prepared::stage(&dir, &zip).unwrap();
+        stage.replace(|| Ok(())).unwrap();
+        for name in FILES {
+            assert!(fs::metadata(dir.join(name)).unwrap().len() > 1000, "{name}");
+            assert_eq!(fs::read(stage.work.join(name)).unwrap(), b"old");
+        }
         fs::remove_dir_all(dir).unwrap();
     }
 
