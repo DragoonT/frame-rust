@@ -1,7 +1,7 @@
 //! Typed JSON IPC protocol and ViewModel serializers bridging the Rust backend
 //! (`frame-scene`, `frame-desktop-host`, `WallpaperSupervisor`) and the WebView2 UI.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use frame_desktop_host::MonitorInfo;
@@ -176,6 +176,14 @@ pub enum UiRequest {
         shuffle: Option<bool>,
         #[serde(default)]
         change_on_start: Option<bool>,
+    },
+    /// Change how long one wallpaper may stay on an OLED display.
+    #[serde(rename_all = "camelCase")]
+    SaveOledCare {
+        enabled: bool,
+        max_minutes: u32,
+        /// Device names of the displays that are not OLED.
+        excluded_displays: BTreeSet<String>,
     },
     /// Persist the user's own keyboard shortcuts.
     SaveShortcuts {
@@ -941,6 +949,8 @@ pub struct UiSettingsDto {
     pub active_playlist_id: Option<String>,
     /// Optional per-display playlist and interval overrides (#78).
     pub monitor_playlists: BTreeMap<String, MonitorPlaylistConfig>,
+    /// Longest time one wallpaper stays on an OLED display.
+    pub oled_care: frame_scene::OledCare,
     /// Number of wallpapers currently hidden from the Installed library (#77).
     pub hidden_count: usize,
     /// Prefer discrete/high-performance GPU.
@@ -1017,6 +1027,7 @@ impl From<&AppSettings> for UiSettingsDto {
             hide_foldered_in_all: s.hide_foldered_in_all,
             active_playlist_id: s.active_playlist_id.clone(),
             monitor_playlists: s.monitor_playlists.clone(),
+            oled_care: s.oled_care.clone(),
             hidden_count: s.hidden_wallpapers.len(),
             high_perf_gpu: s.high_perf_gpu,
             single_decode_clone: s.single_decode_clone,

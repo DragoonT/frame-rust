@@ -487,4 +487,5 @@ Needs two displays of the same aspect ratio.
 - [ ] Change sort, thumbnail size, folder and filters, close to the tray and open again: all are as left.
 - [ ] Ctrl+click and Shift+click pick several wallpapers; the right-click menu adds them to a folder and a playlist, and Escape unpicks.
 - [ ] Playlists: "Change when frame-rust starts" on, quit and start: another wallpaper shows, and nothing changes after "Stop".
+- [ ] Playlists, OLED care: turn it on with rotation off and set `maxMinutes` of `oledCare` in `settings.json` to 5: each display that is on changes after five minutes, also when the app was restarted in between; one that is off, or whose playlist is Off, keeps its wallpaper.
 - [ ] Settings, Hotkeys: add shortcuts for two playlists on one display and "next" on all; each works with the app in the tray, `Ctrl+C` is refused.

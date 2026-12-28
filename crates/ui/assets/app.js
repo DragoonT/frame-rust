@@ -4380,7 +4380,79 @@
     });
   }
 
+  function saveOledCare() {
+    const excluded = new Set((state.settings.oledCare || {}).excludedDisplays || []);
+    // A display that is unplugged now keeps its choice.
+    for (const box of document.querySelectorAll("#oled-displays input")) {
+      if (box.checked) excluded.delete(box.value); else excluded.add(box.value);
+    }
+    post({
+      cmd: "saveOledCare",
+      enabled: document.getElementById("oled-enabled").checked,
+      maxMinutes: Number(document.getElementById("oled-max-minutes").value),
+      excludedDisplays: [...excluded],
+    });
+  }
+
+  /** Why OLED care cannot change the wallpaper of a display, or "" when it can. */
+  function oledCareProblem(deviceName) {
+    const own = ((state.settings.monitorPlaylists || {})[deviceName] || {}).playlistId;
+    if (own === "__off__") {
+      return t("settings.oledCare.off", "The playlist of this display is set to Off, so its wallpaper stays");
+    }
+    const id = own || state.activePlaylistIdDraft;
+    const playlist = id !== "__all__" && state.playlistsDraft.find((p) => p.id === id);
+    if (playlist && (playlist.items || []).length < 2) {
+      return t("settings.oledCare.few", "\"{name}\" needs at least two wallpapers", { name: playlist.name });
+    }
+    return "";
+  }
+
+  function renderOledCare() {
+    const care = state.settings.oledCare || {};
+    document.getElementById("oled-enabled").checked = Boolean(care.enabled);
+    document.getElementById("oled-options").hidden = !care.enabled;
+    const select = document.getElementById("oled-max-minutes");
+    const minutes = String(care.maxMinutes || 30);
+    // A time written into settings.json by hand is shown as it is.
+    if (![...select.options].some((o) => o.value === minutes)) {
+      select.add(new Option(t("settings.oledMax.other", "{count} minutes", { count: minutes }), minutes));
+    }
+    select.value = minutes;
+
+    const list = document.getElementById("oled-displays");
+    list.innerHTML = "";
+    for (const m of state.monitors || []) {
+      const row = document.createElement("div");
+      row.className = "per-display-playlist-row";
+      const info = document.createElement("div");
+      info.className = "per-display-playlist-info";
+      const name = document.createElement("strong");
+      name.textContent = `${m.label}${m.isPrimary ? ` · ${t("displays.primary", "Primary")}` : ""}`;
+      const note = document.createElement("span");
+      const on = !(care.excludedDisplays || []).includes(m.deviceName);
+      const problem = on ? oledCareProblem(m.deviceName) : "";
+      note.textContent = problem || `\u200e${m.width}×${m.height}\u200e · \u200e${m.deviceName}`;
+      note.classList.toggle("oled-problem", Boolean(problem));
+      info.append(name, note);
+      const toggle = document.createElement("label");
+      toggle.className = "win-toggle";
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.value = m.deviceName;
+      box.checked = on;
+      box.setAttribute("aria-label", m.label);
+      box.addEventListener("change", saveOledCare);
+      const track = document.createElement("span");
+      track.className = "win-toggle-track";
+      toggle.append(box, track);
+      row.append(info, toggle);
+      list.appendChild(row);
+    }
+  }
+
   function renderPlaylistsManager() {
+    renderOledCare();
     const sel = document.getElementById("set-active-playlist");
     const list = document.getElementById("playlists-list");
     if (!sel || !list) return;
@@ -5585,6 +5657,9 @@
     });
     for (const id of ["set-playlist-interval", "set-playlist-fav", "set-playlist-shuffle", "set-playlist-on-start"]) {
       document.getElementById(id).addEventListener("change", saveRotation);
+    }
+    for (const id of ["oled-enabled", "oled-max-minutes"]) {
+      document.getElementById(id).addEventListener("change", saveOledCare);
     }
 
     document.getElementById("btn-add-shortcut").addEventListener("click", (e) => {

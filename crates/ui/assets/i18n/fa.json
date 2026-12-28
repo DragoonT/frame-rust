@@ -901,5 +901,18 @@
   "toast.shortcutRefused": "{keys} قابل استفاده نیست. Ctrl یا Alt را اضافه کنید؛ حروف و اعداد به کلید دومی هم نیاز دارند.",
   "toast.shortcutDuplicate": "{keys} از قبل یکی از میانبرهای شماست",
   "toast.shortcutTaken": "{keys} را برنامه دیگری استفاده می‌کند",
+  "settings.group.oledCare": "مراقبت از OLED",
+  "settings.oledCare": "یک تصویر زمینه بیش از حد نماند",
+  "settings.oledCareDesc": "برای کاهش خطر سوختگی صفحه، به‌موقع به تصویر زمینهٔ بعدی در فهرست پخش همان نمایشگر می‌رود. پس از راه‌اندازی مجدد و هنگام خاموش بودن چرخش خودکار هم حساب می‌شود. هنگام مکث تصاویر زمینه منتظر می‌ماند.",
+  "settings.oledMax": "بیشترین زمان برای یک تصویر زمینه",
+  "settings.oledMax.15": "15 دقیقه",
+  "settings.oledMax.30": "30 دقیقه (پیشنهادی)",
+  "settings.oledMax.60": "1 ساعت",
+  "settings.oledMax.120": "2 ساعت",
+  "settings.oledMax.240": "4 ساعت",
+  "settings.oledMax.other": "{count} دقیقه",
+  "settings.oledCare.off": "فهرست پخش این نمایشگر خاموش است، پس تصویر زمینهٔ آن می‌ماند",
+  "settings.oledCare.few": "«{name}» به دست‌کم دو تصویر زمینه نیاز دارد",
+  "toast.oledCareUpdated": "مراقبت از OLED به‌روزرسانی شد",
   "settings.changeOnStart": "تغییر هنگام اجرای frame-rust"
 }

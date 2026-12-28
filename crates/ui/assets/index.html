@@ -1951,6 +1951,36 @@
           <label class="win-toggle"><input type="checkbox" id="set-playlist-on-start" /><span class="win-toggle-track"></span></label>
         </div>
       </div>
+
+      <div class="settings-group-label" data-i18n="settings.group.oledCare">OLED Care</div>
+      <div class="settings-stack">
+        <div class="win-setting-card">
+          <div class="setting-lead">
+            <svg class="setting-ico" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.35">
+              <path d="M9 2.4L14.6 4.5V8.6C14.6 12 12.3 14.6 9 15.7C5.7 14.6 3.4 12 3.4 8.6V4.5L9 2.4Z" stroke-linejoin="round"/><path d="M6.5 8.9L8.3 10.7L11.6 7.3" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <div>
+              <div class="setting-title" data-i18n="settings.oledCare">Never leave one wallpaper on for too long</div>
+              <div class="setting-desc" data-i18n="settings.oledCareDesc">Changes to the next wallpaper of the display's playlist in time, to lower the risk of burn-in. Counts across restarts and also when automatic rotation is off. Waits while wallpapers are paused.</div>
+            </div>
+          </div>
+          <label class="win-toggle"><input type="checkbox" id="oled-enabled" /><span class="win-toggle-track"></span></label>
+        </div>
+
+        <div class="win-setting-card is-column" id="oled-options" hidden>
+          <div class="setting-row-top">
+            <label for="oled-max-minutes" class="setting-title" data-i18n="settings.oledMax">Longest time on one wallpaper</label>
+            <select id="oled-max-minutes" class="win-select">
+              <option value="15" data-i18n="settings.oledMax.15">15 minutes</option>
+              <option value="30" data-i18n="settings.oledMax.30">30 minutes (recommended)</option>
+              <option value="60" data-i18n="settings.oledMax.60">1 hour</option>
+              <option value="120" data-i18n="settings.oledMax.120">2 hours</option>
+              <option value="240" data-i18n="settings.oledMax.240">4 hours</option>
+            </select>
+          </div>
+          <div class="per-display-playlists-list" id="oled-displays"></div>
+        </div>
+      </div>
     </div>
   </div>
 

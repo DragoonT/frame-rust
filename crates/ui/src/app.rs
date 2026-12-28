@@ -2581,6 +2581,27 @@ impl UiApp {
                 };
                 self.push_state_to_ui(toast);
             }
+            UiRequest::SaveOledCare {
+                enabled,
+                max_minutes,
+                excluded_displays,
+            } => {
+                let care = &mut self.settings.oled_care;
+                care.enabled = enabled;
+                care.max_minutes = max_minutes;
+                care.excluded_displays = excluded_displays;
+                if !enabled {
+                    care.shown.clear();
+                }
+                self.settings.sanitize();
+                self.save_settings();
+                // Look at the displays now, not only after the usual wait.
+                self.rotation_check = Instant::now();
+                self.push_state_to_ui(Some(UiToast {
+                    kind: "ok".into(),
+                    message: self.tr_ui("toast.oledCareUpdated", "OLED care updated"),
+                }));
+            }
             UiRequest::SaveShortcuts { shortcuts } => {
                 self.settings.shortcuts = shortcuts;
                 self.settings.sanitize();
@@ -4159,6 +4180,10 @@ impl UiApp {
             self.playlist_last_cycles.clear();
             return;
         }
+        if settings.oled_care.enabled {
+            self.change_worn_displays(now);
+        }
+        let settings = &self.settings;
         if settings.playlist_interval_minutes == 0
             && !settings
                 .monitor_playlists
@@ -4196,6 +4221,30 @@ impl UiApp {
         if !due_targets.is_empty() {
             self.advance_playlist_for_targets(&due_targets, false);
         }
+    }
+
+    /// Moves on the OLED displays that showed one wallpaper for the longest time allowed.
+    fn change_worn_displays(&mut self, now: Instant) {
+        if self.library.is_empty() {
+            return;
+        }
+        let connected = enumerate_monitors()
+            .ok()
+            .map(|ms| ms.into_iter().map(|m| m.device_name).collect());
+        let showing = shown_on_oled(&self.settings, connected.as_ref());
+        // The clock of the system, because `Instant` starts again with the computer.
+        let unix_now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let before = self.settings.oled_care.shown.clone();
+        let due = self.settings.oled_care.note_shown(&showing, unix_now);
+        if self.settings.oled_care.shown != before {
+            self.save_settings();
+        }
+        for target in &due {
+            self.playlist_last_cycles.insert(target.clone(), now);
+        }
+        self.advance_playlist_for_targets(&due, false);
     }
 
     /// Removes every assignment of the wallpaper with the normalized path `norm`.
@@ -4612,6 +4661,37 @@ fn rotation_targets(settings: &AppSettings, connected: Option<&BTreeSet<String>>
         .collect()
 }
 
+/// The displays OLED care looks after, each with the normalized key of its wallpaper. Unlike
+/// [`rotation_targets`] these are all displays with a wallpaper, also beside a default display.
+/// Those whose rotation is set to Off keep theirs.
+fn shown_on_oled(
+    settings: &AppSettings,
+    connected: Option<&BTreeSet<String>>,
+) -> Vec<(String, String)> {
+    let shared = rotation_targets(settings, connected);
+    let excluded = &settings.oled_care.excluded_displays;
+    let targets = match connected {
+        Some(connected)
+            if settings.display_mode.eq_ignore_ascii_case("per_monitor")
+                && shared != ["default"] =>
+        {
+            connected.difference(excluded).cloned().collect()
+        }
+        // One wallpaper on every display: it changes unless none of them is OLED.
+        Some(connected) if connected.is_subset(excluded) => Vec::new(),
+        _ => shared,
+    };
+    targets
+        .into_iter()
+        .filter(|t| effective_monitor_playlist(settings, t) != EffectivePlaylistSource::Off)
+        .filter_map(|t| {
+            let wallpaper = &settings.assignment_for_monitor(&t)?.wallpaper_path;
+            let key = normalize_wallpaper_key(wallpaper);
+            Some((t, key))
+        })
+        .collect()
+}
+
 /// Where the search for the next wallpaper of an ordered list begins: after the last pick, or,
 /// without one (as after a start), after what is shown.
 fn ordered_start_index(cursor: Option<usize>, keys: &[&str], current: &str) -> usize {
@@ -4975,6 +5055,40 @@ mod tests {
         // Cloned displays always show one wallpaper.
         s.display_mode = "clone".into();
         assert_eq!(rotation_targets(&s, Some(&both)), ["default"]);
+    }
+
+    #[test]
+    fn oled_care_covers_every_display_with_a_wallpaper_but_the_excluded_ones() {
+        let both: BTreeSet<String> = [D1, D2].map(String::from).into();
+        let displays = |s: &AppSettings| -> Vec<String> {
+            shown_on_oled(s, Some(&both))
+                .into_iter()
+                .map(|(display, _)| display)
+                .collect()
+        };
+        // Also beside a default display, which alone would rotate.
+        let mut s = settings("per_monitor", D1, &[D1, D2]);
+        assert_eq!(displays(&s), [D1, D2]);
+        s.oled_care.excluded_displays.insert(D1.into());
+        assert_eq!(displays(&s), [D2]);
+        s.set_monitor_playlist(
+            D2,
+            MonitorPlaylistConfig {
+                playlist_id: Some(MONITOR_PLAYLIST_OFF.into()),
+                interval_minutes: None,
+            },
+        );
+        assert!(displays(&s).is_empty());
+
+        // One wallpaper on all displays stays one.
+        let mut s = settings("per_monitor", "default", &["default"]);
+        s.oled_care.excluded_displays.insert(D1.into());
+        assert_eq!(displays(&s), ["default"]);
+        s.oled_care.excluded_displays.insert(D2.into());
+        assert!(displays(&s).is_empty());
+
+        // A display without a wallpaper is left alone.
+        assert_eq!(displays(&settings("per_monitor", "default", &[D2])), [D2]);
     }
 
     #[test]

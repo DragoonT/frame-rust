@@ -242,6 +242,69 @@ impl MonitorPlaylistConfig {
     }
 }
 
+/// Limits how long one wallpaper stays on an OLED display, whose pixels wear with what they show.
+///
+/// There is no agreed limit. Makers only ask to change a still picture often, so the default is
+/// a careful half hour.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct OledCare {
+    pub enabled: bool,
+    /// Longest time one wallpaper stays, in minutes (`5..=1440`).
+    pub max_minutes: u32,
+    /// Device names of the displays that are not OLED.
+    pub excluded_displays: BTreeSet<String>,
+    /// What each display shows and since when. Kept in the settings so that a restart does not
+    /// give a wallpaper its whole time again.
+    pub shown: BTreeMap<String, ShownWallpaper>,
+}
+
+/// A wallpaper on a display, for [`OledCare`].
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct ShownWallpaper {
+    /// Normalized key (`normalize_wallpaper_key`).
+    pub wallpaper: String,
+    /// Seconds since the Unix epoch.
+    pub since: u64,
+}
+
+impl Default for OledCare {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            max_minutes: 30,
+            excluded_displays: BTreeSet::new(),
+            shown: BTreeMap::new(),
+        }
+    }
+}
+
+impl OledCare {
+    /// Notes the wallpaper (normalized key) each display shows at `now`, in seconds since the
+    /// Unix epoch, and returns the displays that had theirs for the longest time allowed. Their
+    /// time starts again, so that one that cannot change is not returned each time.
+    pub fn note_shown(&mut self, showing: &[(String, String)], now: u64) -> Vec<String> {
+        self.shown
+            .retain(|display, _| showing.iter().any(|(d, _)| d == display));
+        let mut due = Vec::new();
+        for (display, wallpaper) in showing {
+            let shown = self.shown.entry(display.clone()).or_default();
+            // A time in the future means that the clock was set back.
+            if shown.wallpaper != *wallpaper || shown.since > now {
+                *shown = ShownWallpaper {
+                    wallpaper: wallpaper.clone(),
+                    since: now,
+                };
+            } else if now - shown.since >= u64::from(self.max_minutes) * 60 {
+                shown.since = now;
+                due.push(display.clone());
+            }
+        }
+        due
+    }
+}
+
 /// Most shortcuts of one's own that are kept.
 const MAX_SHORTCUTS: usize = 32;
 
@@ -617,6 +680,9 @@ pub struct AppSettings {
     /// Optional per-display playlist and interval overrides keyed by display device name (#78).
     #[serde(default)]
     pub monitor_playlists: BTreeMap<String, MonitorPlaylistConfig>,
+    /// Longest time one wallpaper stays on an OLED display.
+    #[serde(default)]
+    pub oled_care: OledCare,
     /// Persistent toggles for the built-in Now Playing / Music wallpaper mode.
     #[serde(default)]
     pub music: MusicWallpaperConfig,
@@ -684,6 +750,7 @@ impl Default for AppSettings {
             hide_foldered_in_all: false,
             active_playlist_id: None,
             monitor_playlists: BTreeMap::new(),
+            oled_care: OledCare::default(),
             music: MusicWallpaperConfig::default(),
         }
     }
@@ -1237,6 +1304,7 @@ impl AppSettings {
             cfg.interval_minutes = cfg.interval_minutes.map(|m| m.min(1440));
             !cfg.is_inherit_all()
         });
+        self.oled_care.max_minutes = self.oled_care.max_minutes.clamp(5, 1440);
         let dm = self.default_monitor.trim().to_string();
         self.default_monitor = if dm.is_empty() {
             "default".to_string()
@@ -1827,6 +1895,36 @@ mod tests {
         assert_eq!(cfg.music.background_blur, 24);
         assert_eq!(cfg.music.background_brightness, 150);
         assert_eq!(cfg.music.background_opacity, 100);
+    }
+
+    #[test]
+    fn oled_care_counts_the_time_of_one_wallpaper_across_restarts() {
+        let show = |display: &str, wallpaper: &str| (display.to_string(), wallpaper.to_string());
+        let mut cfg = AppSettings::default();
+        cfg.oled_care.max_minutes = 30;
+        let showing = [show("D1", "a"), show("D2", "b")];
+        assert!(cfg.oled_care.note_shown(&showing, 1000).is_empty());
+
+        // A restart in between.
+        let json = serde_json::to_string(&cfg).unwrap();
+        let mut care = serde_json::from_str::<AppSettings>(&json)
+            .unwrap()
+            .oled_care;
+        assert_eq!(care, cfg.oled_care);
+
+        // D2 got another wallpaper, so its time starts again.
+        let showing = [show("D1", "a"), show("D2", "c")];
+        assert!(care.note_shown(&showing, 1000 + 1799).is_empty());
+        assert_eq!(care.note_shown(&showing, 1000 + 1800), ["D1"]);
+        // The only wallpaper of a playlist stays; it is not due again at once.
+        assert!(care.note_shown(&showing, 1000 + 1801).is_empty());
+
+        // A clock set back does not stop the count for good.
+        assert!(care.note_shown(&showing, 10).is_empty());
+        assert_eq!(care.note_shown(&showing, 10 + 1800), ["D1", "D2"]);
+        // A display that is gone is forgotten.
+        care.note_shown(&showing[..1], 2000);
+        assert_eq!(care.shown.len(), 1);
     }
 
     #[test]
