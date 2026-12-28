@@ -232,6 +232,17 @@ impl Clock {
             "second" => s,
             "day" => f64::from(self.day),
             "weekday" => f64::from(self.weekday),
+            // One digit each, for clocks with a tube or a wheel for every one.
+            "h1" => f64::from(self.hour / 10),
+            "h2" => f64::from(self.hour % 10),
+            "m1" => f64::from(self.minute / 10),
+            "m2" => f64::from(self.minute % 10),
+            "s1" => f64::from(self.second / 10),
+            "s2" => f64::from(self.second % 10),
+            "d1" => f64::from(self.day / 10),
+            "d2" => f64::from(self.day % 10),
+            "o1" => f64::from(self.month / 10),
+            "o2" => f64::from(self.month % 10),
             "moonPhase" => self.moon(),
             "moonLight" => (1.0 - (self.moon() * std::f64::consts::TAU).cos()) * 50.0,
             "month" => f64::from(self.month),
@@ -416,6 +427,8 @@ mod tests {
         assert_eq!(days_in_month(2024, 2), 29);
         assert_eq!(days_in_month(2100, 2), 28);
         assert_eq!(EVENING.field("hourAngle"), Some(272.5));
+        let digits = ["h1", "h2", "m1", "m2"].map(|d| EVENING.field(d).unwrap() as u8);
+        assert_eq!(digits, [EVENING.hour / 10, EVENING.hour % 10, 0, 5]);
     }
 
     #[test]

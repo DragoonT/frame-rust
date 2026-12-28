@@ -7,7 +7,7 @@ use super::surface::Surface;
 use crate::backdrop::Backdrop;
 use crate::config::Instance;
 use crate::library::{self, Entry};
-use crate::value::{Clock, HISTORY, Picture, Values};
+use crate::value::{Clock, HISTORY, Picture, Values, weekday_of};
 
 /// Readings that show every kind of widget at its best.
 #[must_use]
@@ -66,18 +66,20 @@ pub fn sample_values() -> Values {
 }
 
 /// The weather of the same moment, in the units and words asked for.
-fn sample_weather(values: &mut Values, city: &str, imperial: bool) {
+fn sample_weather(values: &mut Values, city: &str, imperial: bool, other: Option<(u32, f64)>) {
+    let (code, temperature) = other.unwrap_or((2, 7.0));
+    let is_day = (8..18).contains(&values.clock.hour);
     let reading = super::weather::Reading {
         city: city.to_string(),
-        temperature: 7.0,
-        feels: 4.0,
+        temperature,
+        feels: temperature - 3.0,
         humidity: 71.0,
         wind: 14.0,
         uv: 2.0,
-        code: 2,
-        is_day: true,
-        high: 11.0,
-        low: 3.0,
+        code,
+        is_day,
+        high: temperature + 4.0,
+        low: temperature - 4.0,
         sunrise: 8 * 60 + 21,
         sunset: 17 * 60 + 40,
         days: vec![
@@ -162,8 +164,21 @@ pub fn pictures(entry: &Entry) -> Pictures {
         .collect()
 }
 
-/// Draws `entry` at `scale`, with `settings` of `instance` and the sample readings, in front of
-/// `backdrop` when it has glass.
+/// What a picture of a widget is made with.
+#[derive(Debug, Clone, Default)]
+pub struct Sitting {
+    /// With nothing playing, no weather yet and no battery.
+    pub idle: bool,
+    pub language: String,
+    /// The wallpaper behind it, for its glass.
+    pub backdrop: Option<Backdrop>,
+    /// Another moment than the usual one: month, day, hour and minute.
+    pub at: Option<[u8; 4]>,
+    /// Another weather than the usual one: a WMO code and degrees.
+    pub weather: Option<(u32, f64)>,
+}
+
+/// Draws `entry` at `scale`, with `settings` of `instance` and the sample readings.
 ///
 /// # Errors
 /// When Direct2D cannot draw it.
@@ -172,9 +187,7 @@ pub fn draw(
     entry: &Entry,
     instance: &Instance,
     scale: f32,
-    idle: bool,
-    language: &str,
-    backdrop: Option<Backdrop>,
+    sitting: &Sitting,
 ) -> Result<image::RgbaImage, String> {
     let [width, height] = entry.widget.size;
     let surface = Surface::new(
@@ -183,8 +196,18 @@ pub fn draw(
     )
     .map_err(|e| e.to_string())?;
     let mut values = sample_values();
-    values.backdrop = backdrop;
-    values.language = language.to_string();
+    values.backdrop.clone_from(&sitting.backdrop);
+    values.language.clone_from(&sitting.language);
+    if let Some([month, day, hour, minute]) = sitting.at {
+        let clock = &mut values.clock;
+        (clock.month, clock.day) = (month.clamp(1, 12), day.clamp(1, 31));
+        (clock.hour, clock.minute) = (hour % 24, minute % 60);
+        clock.weekday = weekday_of(
+            i32::from(clock.year),
+            u32::from(clock.month),
+            u32::from(clock.day),
+        ) as u8;
+    }
     instance.apply_settings(&entry.widget, &mut values);
     super::sources::set_cities(&entry.widget, &mut values);
     let text = |values: &Values, key: &str| match values.get(key) {
@@ -194,11 +217,11 @@ pub fn draw(
     let city = text(&values, "settings.city");
     let imperial = text(&values, "settings.units") == "imperial";
     let city = if city.is_empty() { "Istanbul" } else { &city };
-    sample_weather(&mut values, city, imperial);
+    sample_weather(&mut values, city, imperial, sitting.weather);
     renderer
         .type_
         .use_folder(entry.folder.as_deref(), &entry.widget.fonts);
-    if idle {
+    if sitting.idle {
         quiet(&mut values);
     }
     values.show_month(0);

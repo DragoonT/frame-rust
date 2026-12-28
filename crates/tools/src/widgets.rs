@@ -39,7 +39,8 @@ pub(crate) fn cmd_widgets(args: &[String]) -> Result<(), String> {
 }
 
 /// `render-widget <id>... --out <png> [--scale N] [--folder <dir>] [--idle]
-/// [--language tr] [--set key=value]... [--on <picture>] [--bare]`: draws one widget, or several
+/// [--language tr] [--set key=value]... [--on <picture>] [--at MM-DD-HH-MM] [--weather <WMO code>,<degrees>]
+/// [--bare]`: draws one widget, or several
 /// side by side on a wallpaper-like background.
 pub(crate) fn cmd_render_widget(args: &[String]) -> Result<(), String> {
     let mut ids = Vec::new();
@@ -47,6 +48,7 @@ pub(crate) fn cmd_render_widget(args: &[String]) -> Result<(), String> {
     let (mut language, mut backdrop) = (sources::user_language(), None);
     let mut instance = Instance::default();
     let mut bare = false;
+    let (mut at, mut weather) = (None, None);
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         let mut value = || rest.next().ok_or_else(|| format!("{arg} needs a value"));
@@ -55,6 +57,26 @@ pub(crate) fn cmd_render_widget(args: &[String]) -> Result<(), String> {
             "--scale" => scale = value()?.parse().map_err(|_| "--scale needs a number")?,
             "--folder" => folder = Some(PathBuf::from(value()?)),
             "--idle" => idle = true,
+            "--at" => {
+                let numbers: Vec<u8> = value()?
+                    .split(|c: char| !c.is_ascii_digit())
+                    .map(|n| n.parse().map_err(|_| "--at needs MM-DD-HH-MM".to_string()))
+                    .collect::<Result<_, _>>()?;
+                at = Some(
+                    <[u8; 4]>::try_from(numbers.as_slice())
+                        .map_err(|_| "--at needs MM-DD-HH-MM")?,
+                );
+            }
+            "--weather" => {
+                let (code, degrees) = value()?
+                    .split_once(',')
+                    .ok_or("--weather needs code,degrees")?;
+                let bad = "--weather needs two numbers";
+                weather = Some((
+                    code.parse().map_err(|_| bad)?,
+                    degrees.parse().map_err(|_| bad)?,
+                ));
+            }
             "--bare" => bare = true,
             "--language" => language = value()?.clone(),
             "--on" => backdrop = Some(PathBuf::from(value()?)),
@@ -104,15 +126,14 @@ pub(crate) fn cmd_render_widget(args: &[String]) -> Result<(), String> {
                 scale: scale * share,
             }
         });
-        let picture = preview::draw(
-            &mut renderer,
-            entry,
-            &instance,
-            scale,
+        let sitting = preview::Sitting {
             idle,
-            &language,
-            behind,
-        )?;
+            language: language.clone(),
+            backdrop: behind,
+            at,
+            weather,
+        };
+        let picture = preview::draw(&mut renderer, entry, &instance, scale, &sitting)?;
         if bare && entries.len() == 1 {
             picture.save(&out).map_err(|e| e.to_string())?;
             return Ok(());

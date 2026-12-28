@@ -36,6 +36,44 @@ pub struct Look {
     pub saturation: f32,
     /// Laid over them; the last one is how much of it.
     pub tint: [f32; 4],
+    /// For letters on it to be read: at most this bright for light ones, or at least for dark ones.
+    pub light: Light,
+}
+
+/// How bright glass may be, 0 to 1.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub enum Light {
+    #[default]
+    Any,
+    AtMost(f32),
+    AtLeast(f32),
+}
+
+impl Light {
+    /// What letters of a colour need behind them.
+    #[must_use]
+    pub fn for_letters([r, g, b, _]: [f32; 4]) -> Self {
+        if grey(r, g, b) > 0.5 {
+            Self::AtMost(0.62)
+        } else {
+            Self::AtLeast(0.62)
+        }
+    }
+
+    /// The brightness to have instead of `is`; a little of what is too much is kept, so that light
+    /// and shade behind the glass still show.
+    fn instead(self, is: f32) -> f32 {
+        const KEPT: f32 = 0.2;
+        match self {
+            Self::AtMost(most) if is > most => most + (is - most) * KEPT,
+            Self::AtLeast(least) if is < least => least + (is - least) * KEPT,
+            _ => is,
+        }
+    }
+}
+
+fn grey(r: f32, g: f32, b: f32) -> f32 {
+    0.299 * r + 0.587 * g + 0.114 * b
 }
 
 impl Scene {
@@ -162,18 +200,26 @@ impl Scene {
         let mut out = Vec::with_capacity(w * h * 4);
         for (i, pixel) in light.as_chunks::<3>().0.iter().enumerate() {
             let [r, g, b] = pixel.map(|v| v.max(0.0).sqrt());
-            let grey = 0.299 * r + 0.587 * g + 0.114 * b;
+            let plain = grey(r, g, b);
+            let [mut r, mut g, mut b] = [(r, tr), (g, tg), (b, tb)].map(|(v, tint)| {
+                let v = (plain + (v - plain) * look.saturation).clamp(0.0, 1.0);
+                v + (tint - v) * ta
+            });
+            let is = grey(r, g, b);
+            let wanted = look.light.instead(is);
+            if wanted < is {
+                [r, g, b] = [r, g, b].map(|v| v * wanted / is);
+            } else if wanted > is {
+                // Towards white, which darker colours reach at the same time.
+                let share = (wanted - is) / (1.0 - is).max(1e-3);
+                [r, g, b] = [r, g, b].map(|v| v + (1.0 - v) * share);
+            }
             // Half a step up or down by a fixed pattern, against bands in smooth skies.
             let (x, y) = (i % w, i / w);
             let noise = ((x * 7 + y * 13 + (x ^ y) * 5) % 16) as f32 / 16.0 - 0.5;
-            let mut write = |v: f32, tint: f32| {
-                let v = (grey + (v - grey) * look.saturation).clamp(0.0, 1.0);
-                let v = v + (tint - v) * ta;
+            for v in [b, g, r] {
                 out.push((v * 255.0 + 0.5 + noise).clamp(0.0, 255.0) as u8);
-            };
-            write(b, tb);
-            write(g, tg);
-            write(r, tr);
+            }
             out.push(255);
         }
         out
@@ -242,6 +288,7 @@ mod tests {
             blur: 10.0,
             saturation: 1.0,
             tint: [0.0; 4],
+            light: Light::Any,
         };
         let even = Scene::shrunk(64, 64, &[100; 64 * 64 * 4], [0, 1, 2]).unwrap();
         assert!(
@@ -265,6 +312,21 @@ mod tests {
             ..look
         };
         assert!(scene.behind(white).iter().all(|v| *v >= 254));
+    }
+
+    #[test]
+    fn letters_can_be_read_on_bright_and_dark_wallpapers() {
+        let look = |letters: f32| Look {
+            blur: 4.0,
+            saturation: 1.0,
+            tint: [1.0, 1.0, 1.0, 0.15],
+            light: Light::for_letters([letters, letters, letters, 1.0]),
+        };
+        let even = |v: u8| Scene::shrunk(8, 8, &[v; 256], [0, 1, 2]).unwrap();
+        let brightness = |v: u8, letters: f32| even(v).behind(look(letters))[0];
+        assert!(brightness(250, 1.0) < 180, "white letters on snow");
+        assert!(brightness(5, 0.0) > 135, "black letters at night");
+        assert!(brightness(60, 1.0).abs_diff(60) < 40, "left alone");
     }
 
     #[test]

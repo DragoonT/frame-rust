@@ -193,6 +193,9 @@ pub enum Paint {
         /// 1 keeps the colours, more makes them stronger.
         #[serde(default = "glass_saturation")]
         saturation: f32,
+        /// The colour of the letters on it: the glass is kept dark or bright enough for them.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        letters: Option<String>,
     },
     /// Fine specks, to lie over smooth colours: 0 to 1.
     Grain {
@@ -533,6 +536,9 @@ pub enum Kind {
         /// Cuts the gauge into pieces.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         dash: Option<[f32; 2]>,
+        /// Ends cut straight, not round.
+        #[serde(default)]
+        flat: bool,
     },
     Bar {
         value: String,

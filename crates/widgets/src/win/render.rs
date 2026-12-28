@@ -19,7 +19,7 @@ use windows_numerics::{Matrix3x2, Vector2};
 use super::glyphs;
 use super::surface::Surface;
 use super::text::{Style, Typesetter, without_marks};
-use crate::backdrop::Look;
+use crate::backdrop::{Light, Look};
 use crate::bind;
 use crate::format::{
     Align, Element, Fit, GraphStyle, Icon, Kind, Mark, Paint, SpectrumStyle, Weight, Widget,
@@ -277,7 +277,19 @@ impl Renderer {
                 glass,
                 tint,
                 saturation,
-            } => return self.glass(*glass, tint.as_deref(), *saturation, values, opacity),
+                letters,
+            } => {
+                let color = |paint: &String| bind::color(paint, values);
+                let look = Look {
+                    blur: *glass,
+                    saturation: *saturation,
+                    tint: tint.as_ref().map_or([0.0; 4], color),
+                    light: letters
+                        .as_ref()
+                        .map_or(Light::Any, |l| Light::for_letters(color(l))),
+                };
+                return self.glass(look, values, opacity);
+            }
             Paint::Grain { grain } => return self.grain(*grain * opacity),
             Paint::Gradient {
                 from,
@@ -348,17 +360,10 @@ impl Renderer {
         }
     }
 
-    /// The wallpaper behind the widget, blurred by `blur` design units. Stays in its place when the
-    /// element is turned or moved.
-    fn glass(
-        &self,
-        blur: f32,
-        tint: Option<&str>,
-        saturation: f32,
-        values: &Values,
-        opacity: f32,
-    ) -> Result<ID2D1Brush> {
-        let tint = tint.map_or([0.0; 4], |tint| bind::color(tint, values));
+    /// The wallpaper behind the widget as `look` says, its blur in design units. Stays in its place
+    /// when the element is turned or moved.
+    fn glass(&self, look: Look, values: &Values, opacity: f32) -> Result<ID2D1Brush> {
+        let tint = look.tint;
         let Some(behind) = &values.backdrop else {
             // Frost in front of nothing known.
             let mix = |v: f32, over: f32| v + (over - v) * tint[3];
@@ -370,9 +375,8 @@ impl Renderer {
             });
         };
         let look = Look {
-            blur: (blur * behind.scale).max(1.5),
-            saturation,
-            tint,
+            blur: (look.blur * behind.scale).max(1.5),
+            ..look
         };
         let scene = &behind.scene;
         let key = (scene.id, format!("{look:?}"));
@@ -1000,6 +1004,7 @@ impl Renderer {
                 start,
                 sweep,
                 dash,
+                flat,
             } => {
                 let radius = (w.min(h) - thickness) / 2.0;
                 if radius <= 0.0 {
@@ -1035,7 +1040,14 @@ impl Renderer {
                     } else {
                         let arc = self.arc(center, radius, *start, degrees)?;
                         // SAFETY: drawing on the bound target.
-                        unsafe { self.target.DrawGeometry(&arc, &brush, *thickness, &style) };
+                        unsafe {
+                            self.target.DrawGeometry(
+                                &arc,
+                                &brush,
+                                *thickness,
+                                (!*flat).then_some(&style),
+                            );
+                        }
                     }
                     Ok(())
                 };

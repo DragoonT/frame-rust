@@ -66,6 +66,10 @@ pub fn write(reading: Option<&Reading>, imperial: bool, values: &mut Values) {
     values.number("weather.feels", degrees(r.feels));
     values.number("weather.high", degrees(r.high));
     values.number("weather.low", degrees(r.low));
+    // In one unit whatever the user reads, for scales and colours.
+    values.number("weather.celsius", r.temperature);
+    values.number("weather.highCelsius", r.high);
+    values.number("weather.lowCelsius", r.low);
     values.number("weather.humidity", r.humidity);
     values.number("weather.wind", speed(r.wind));
     values.number("weather.uv", r.uv);
@@ -92,6 +96,8 @@ pub fn write(reading: Option<&Reading>, imperial: bool, values: &mut Values) {
         values.text(&format!("weather.day{i}.icon"), icon);
         values.number(&format!("weather.day{i}.high"), degrees(*high));
         values.number(&format!("weather.day{i}.low"), degrees(*low));
+        values.number(&format!("weather.day{i}.highCelsius"), *high);
+        values.number(&format!("weather.day{i}.lowCelsius"), *low);
     }
     values.text("weather.icon", icon);
     for name in [

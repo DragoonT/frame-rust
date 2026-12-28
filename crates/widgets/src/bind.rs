@@ -314,7 +314,10 @@ pub fn templates(element: &Element) -> Vec<&str> {
     for paint in paints {
         match paint {
             Paint::Solid(color) => found.push(color),
-            Paint::Glass { tint, .. } => found.extend(tint.as_deref()),
+            Paint::Glass { tint, letters, .. } => {
+                found.extend(tint.as_deref());
+                found.extend(letters.as_deref());
+            }
             Paint::Grain { .. } => {}
             Paint::Gradient {
                 from, to, center, ..

@@ -1020,9 +1020,12 @@ fn serve_widget(
             *kept = frame_widgets::win::render::Renderer::new().ok();
         }
         let renderer = kept.as_mut().ok_or("Direct2D is not available")?;
-        let picture = frame_widgets::win::preview::draw(
-            renderer, entry, &shown, scale, false, language, behind,
-        )?;
+        let sitting = frame_widgets::win::preview::Sitting {
+            language: language.to_string(),
+            backdrop: behind,
+            ..Default::default()
+        };
+        let picture = frame_widgets::win::preview::draw(renderer, entry, &shown, scale, &sitting)?;
         let mut png = std::io::Cursor::new(Vec::new());
         picture
             .write_to(&mut png, image::ImageFormat::Png)
