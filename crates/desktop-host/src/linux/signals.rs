@@ -171,6 +171,7 @@ pub(crate) fn pause_signals(
         foreground_window,
         foreground_exe,
         maximized_monitors,
+        fullscreen_monitors: shell.map_or_else(Vec::new, |s| fullscreen_monitors(monitors, s)),
     }
 }
 

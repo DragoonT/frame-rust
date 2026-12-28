@@ -2925,6 +2925,9 @@ impl UiApp {
                 wallpaper_cache,
                 smooth_transition,
                 mute_on_other_audio,
+                mute_on_fullscreen,
+                mute_on_maximized,
+                resume_audio_minutes,
                 display_mode,
                 default_monitor,
                 global_hotkeys_enabled,
@@ -3005,6 +3008,15 @@ impl UiApp {
                 }
                 if let Some(mo) = mute_on_other_audio {
                     self.settings.mute_on_other_audio = mo;
+                }
+                if let Some(mute) = mute_on_fullscreen {
+                    self.settings.mute_on_fullscreen = mute;
+                }
+                if let Some(mute) = mute_on_maximized {
+                    self.settings.mute_on_maximized = mute;
+                }
+                if let Some(minutes) = resume_audio_minutes {
+                    self.settings.resume_audio_minutes = minutes.min(1440);
                 }
                 if let Some(dm) = display_mode {
                     self.settings.display_mode = dm;

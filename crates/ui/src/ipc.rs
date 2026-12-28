@@ -290,6 +290,15 @@ pub enum UiRequest {
         /// Automatically mute wallpaper audio when another application plays audio.
         #[serde(default)]
         mute_on_other_audio: Option<bool>,
+        /// Mute wallpaper audio while a fullscreen application is open on any monitor.
+        #[serde(default)]
+        mute_on_fullscreen: Option<bool>,
+        /// Mute wallpaper audio while a maximized window is open on any monitor.
+        #[serde(default)]
+        mute_on_maximized: Option<bool>,
+        /// Play again after this many minutes without sound from any application (`0` = never).
+        #[serde(default)]
+        resume_audio_minutes: Option<u32>,
         /// Multi-monitor layout mode (`"per_monitor"`, `"clone"`, or `"span"`).
         #[serde(default)]
         display_mode: Option<String>,
@@ -929,6 +938,11 @@ pub struct UiSettingsDto {
     pub smooth_transition: bool,
     /// Automatically mute wallpaper audio when another app is playing sound.
     pub mute_on_other_audio: bool,
+    /// Mute wallpaper audio while a fullscreen application is open on any monitor.
+    pub mute_on_fullscreen: bool,
+    /// Mute wallpaper audio while a maximized window is open on any monitor.
+    pub mute_on_maximized: bool,
+    pub resume_audio_minutes: u32,
     /// Multi-monitor layout mode (`"per_monitor"`, `"clone"`, `"span"`).
     pub display_mode: String,
     /// Persistent default target monitor scope (`"default"` or e.g. `\\.\DISPLAY1`).
@@ -1017,6 +1031,9 @@ impl From<&AppSettings> for UiSettingsDto {
             wallpaper_cache: s.wallpaper_cache,
             smooth_transition: s.smooth_transition,
             mute_on_other_audio: s.mute_on_other_audio,
+            mute_on_fullscreen: s.mute_on_fullscreen,
+            mute_on_maximized: s.mute_on_maximized,
+            resume_audio_minutes: s.resume_audio_minutes,
             display_mode: s.display_mode.clone(),
             default_monitor: s.resolved_default_monitor().to_string(),
             global_hotkeys_enabled: s.global_hotkeys_enabled,

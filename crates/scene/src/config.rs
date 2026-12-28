@@ -570,6 +570,16 @@ pub struct AppSettings {
     pub smooth_transition: bool,
     /// Automatically mute wallpaper audio whenever another application is actively playing sound.
     pub mute_on_other_audio: bool,
+    /// Silence wallpapers while a fullscreen application is open on any monitor.
+    #[serde(default)]
+    pub mute_on_fullscreen: bool,
+    /// Silence wallpapers while a maximized window is open on any monitor.
+    #[serde(default)]
+    pub mute_on_maximized: bool,
+    /// Play again behind such a window once no application has played for this many minutes
+    /// (`0` = stay silent, the default).
+    #[serde(default)]
+    pub resume_audio_minutes: u32,
     /// Multi-monitor layout mode (`"per_monitor"`, `"clone"`, or `"span"`).
     pub display_mode: String,
     /// Persistent default target monitor scope (`"default"` for All Displays, or a Windows
@@ -712,6 +722,9 @@ impl Default for AppSettings {
             wallpaper_cache: false,
             smooth_transition: true,
             mute_on_other_audio: false,
+            mute_on_fullscreen: false,
+            mute_on_maximized: false,
+            resume_audio_minutes: 0,
             display_mode: "per_monitor".to_string(),
             default_monitor: "default".to_string(),
             global_hotkeys_enabled: true,

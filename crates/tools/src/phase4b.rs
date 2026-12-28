@@ -22,9 +22,7 @@ use frame_audio::{
     MediaPlaybackState as AudioMediaPlaybackState,
 };
 #[cfg(any(windows, target_os = "linux"))]
-use frame_audio::{
-    MediaSourceFilter, OtherAudioMonitor, SceneSoundPlayer, SmtcMediaMonitor, WasapiLoopbackCapture,
-};
+use frame_audio::{MediaSourceFilter, SceneSoundPlayer, SmtcMediaMonitor, WasapiLoopbackCapture};
 #[cfg(any(windows, target_os = "linux"))]
 use frame_desktop_host::{
     DesktopHost, DesktopHostConfig, FullscreenPauseScope, PausePolicy, SurfaceCompositionHint,
@@ -974,9 +972,10 @@ pub(crate) fn cmd_run_scene(args: &[String]) -> Result<(), String> {
     if let Some(ref mut sp) = sound_player {
         apply_sound_ops(sp, bundle.renderer.take_sound_ops());
     }
-    let mut other_audio_mon =
-        (!synthetic && saved_settings.mute_on_other_audio && sound_player.is_some())
-            .then(crate::start_other_audio_monitor);
+    let mut sound_rules = crate::sound_rules::SoundRules::start(
+        &saved_settings,
+        !synthetic && sound_player.is_some(),
+    );
     let scene_label = scene_path
         .file_name()
         .and_then(|n| n.to_str())
@@ -1292,10 +1291,8 @@ pub(crate) fn cmd_run_scene(args: &[String]) -> Result<(), String> {
                     .is_some_and(|b| b.renderer.is_strictly_static())
             {
                 if let Some(ref mut sp) = sound_player {
-                    let other_audio_active = other_audio_mon
-                        .as_ref()
-                        .is_some_and(OtherAudioMonitor::is_other_app_playing);
-                    let eff_muted = muted || ev.app_rule_mute || other_audio_active;
+                    let eff_muted =
+                        muted || ev.app_rule_mute || sound_rules.silenced(ev.window_mute);
                     sp.set_master_volume(if eff_muted { 0.0 } else { master_vol });
                     sp.set_paused(eff_muted);
                     sp.tick();
@@ -1315,10 +1312,7 @@ pub(crate) fn cmd_run_scene(args: &[String]) -> Result<(), String> {
         let Some(bundle) = bundle_opt.as_mut() else {
             continue;
         };
-        let other_audio_active = other_audio_mon
-            .as_ref()
-            .is_some_and(OtherAudioMonitor::is_other_app_playing);
-        let eff_muted = muted || events.app_rule_mute || other_audio_active;
+        let eff_muted = muted || events.app_rule_mute || sound_rules.silenced(events.window_mute);
         if let Some(ref mut sp) = sound_player {
             sp.set_master_volume(if eff_muted { 0.0 } else { master_vol });
             sp.set_paused(eff_muted);
@@ -1509,9 +1503,7 @@ pub(crate) fn cmd_run_scene(args: &[String]) -> Result<(), String> {
         }
     }
 
-    if let Some(ref mut mon) = other_audio_mon {
-        mon.stop();
-    }
+    sound_rules.stop();
     if let Some(ref mut sp) = sound_player {
         sp.stop();
     }

@@ -4123,6 +4123,21 @@
     document.getElementById("set-wallpaper-cache").disabled = off;
   }
 
+  /** The timer ends the silence of the two window rules, so it needs one of them and any sound. */
+  function syncResumeAudioCard() {
+    const checked = (id) => document.getElementById(id).checked;
+    const muted = checked("set-muted");
+    const off = muted || !(checked("set-mute-fs") || checked("set-mute-max"));
+    const card = document.getElementById("card-resume-audio");
+    card.classList.toggle("needs-other", off);
+    card.title = !off
+      ? ""
+      : muted
+        ? t("settings.resumeAudioMuted", "Turn off \"Mute all wallpaper audio\" to use this option.")
+        : t("settings.resumeAudioNeeds", "Turn on one of the two options above to use this one.");
+    document.getElementById("set-resume-audio").disabled = off;
+  }
+
   /**
    * Fills the Settings form without reverting unsaved edits: a state push (an app rule added,
    * a wallpaper applied) only overwrites a control whose saved value changed.
@@ -4154,6 +4169,7 @@
     syncFpsPresetButtons(Number(document.getElementById("set-fps").value));
     syncQualityPresetButtons();
     syncWallpaperCacheCard();
+    syncResumeAudioCard();
   }
 
   function fillSettingsForm() {
@@ -4189,6 +4205,9 @@
     document.getElementById("set-smooth-transition").checked = state.settings.smoothTransition !== false;
     const muteOtherEl = document.getElementById("set-mute-other-audio");
     if (muteOtherEl) muteOtherEl.checked = Boolean(state.settings.muteOnOtherAudio);
+    document.getElementById("set-mute-fs").checked = Boolean(state.settings.muteOnFullscreen);
+    document.getElementById("set-mute-max").checked = Boolean(state.settings.muteOnMaximized);
+    document.getElementById("set-resume-audio").value = String(state.settings.resumeAudioMinutes || 0);
     const hotkeysEl = document.getElementById("set-global-hotkeys");
     if (hotkeysEl) hotkeysEl.checked = state.settings.globalHotkeysEnabled !== false;
     document.getElementById("set-playlist-interval").value = String(state.settings.playlistIntervalMinutes || 0);
@@ -5513,6 +5532,9 @@
       });
     });
     document.getElementById("set-pause-free-mem").addEventListener("change", syncWallpaperCacheCard);
+    for (const id of ["set-muted", "set-mute-fs", "set-mute-max"]) {
+      document.getElementById(id).addEventListener("change", syncResumeAudioCard);
+    }
     document.getElementById("set-fps").addEventListener("input", (e) => {
       syncFpsPresetButtons(Number(e.target.value));
       state.qualityDraft.preset = detectMatchingQualityPreset();
@@ -5623,6 +5645,9 @@
         wallpaper_cache: document.getElementById("set-wallpaper-cache").checked,
         smooth_transition: document.getElementById("set-smooth-transition").checked,
         mute_on_other_audio: document.getElementById("set-mute-other-audio").checked,
+        mute_on_fullscreen: document.getElementById("set-mute-fs").checked,
+        mute_on_maximized: document.getElementById("set-mute-max").checked,
+        resume_audio_minutes: Number(document.getElementById("set-resume-audio").value) || 0,
         default_monitor: (document.getElementById("set-default-monitor") && document.getElementById("set-default-monitor").value) || "default",
         global_hotkeys_enabled: document.getElementById("set-global-hotkeys").checked,
         high_perf_gpu: document.getElementById("set-gpu").value === "high",

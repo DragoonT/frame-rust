@@ -35,7 +35,7 @@ use crate::monitor::{
 };
 use crate::pause::{
     PauseReason, describe_covering_window, evaluate_app_rule_mute, evaluate_pause_states,
-    sample_live_pause_signals,
+    evaluate_window_mute, sample_live_pause_signals,
 };
 use crate::raii::{
     FrameTimer, OwnedHwnd, PowerNotifyGuard, WindowClassGuard, WtsSessionNotifyGuard, to_wide_null,
@@ -102,6 +102,7 @@ pub struct DesktopHost {
     /// Whether [`Self::capture_wheel`] has raw mouse input on.
     capturing_wheel: bool,
     last_app_rule_mute: bool,
+    last_window_mute: bool,
     frame_timer: Option<FrameTimer>,
 }
 
@@ -236,6 +237,7 @@ impl DesktopHost {
             last_pause_states: Arc::new(HashMap::new()),
             capturing_wheel: false,
             last_app_rule_mute: false,
+            last_window_mute: false,
             frame_timer: FrameTimer::new(),
         };
         host.refresh_pause_states();
@@ -430,6 +432,7 @@ impl DesktopHost {
         }
         out.pause_states = Arc::clone(&self.last_pause_states);
         out.app_rule_mute = self.last_app_rule_mute;
+        out.window_mute = self.last_window_mute;
 
         Ok(out)
     }
@@ -565,6 +568,7 @@ impl DesktopHost {
         let evaluated =
             evaluate_pause_states(&self.monitors_cache, &signals, &self.config.pause_policy);
         self.last_app_rule_mute = evaluate_app_rule_mute(&signals, &self.config.pause_policy);
+        self.last_window_mute = evaluate_window_mute(&signals, &self.config.pause_policy);
 
         let unchanged = evaluated.len() == self.last_pause_states.len()
             && evaluated
