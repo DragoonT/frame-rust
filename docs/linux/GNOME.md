@@ -188,7 +188,9 @@ Log out and in to unload it from a running session.
   on a shell internal (`Main.layoutManager._backgroundGroup`) that may change.
 - While a wallpaper is adopted, the extension inhibits unredirection (direct scan-out), because
   Mutter would otherwise not paint the top bar and dock over a wallpaper that is alone on its
-  monitor. The inhibition is released while any monitor is fullscreen, so games keep scan-out.
+  monitor. The inhibition is released while every monitor with a wallpaper is fullscreen, so games
+  keep scan-out there. The switch covers the whole compositor: a fullscreen game gets no scan-out
+  while another monitor shows a wallpaper.
 - **GNOME 46:** `Meta.Window.set_type` does not exist, so the extension fakes `skip_taskbar` and
   filters the app list instead. The wallpaper is still hidden from Alt-Tab, the overview and the
   dash (verified in the headless 46 shell), but the window is constrained to the work area: it is
