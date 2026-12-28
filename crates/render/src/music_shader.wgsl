@@ -70,6 +70,51 @@ fn sd_triangle(p: vec2<f32>, p0: vec2<f32>, p1: vec2<f32>, p2: vec2<f32>) -> f32
     return -sqrt(d.x) * sign(d.y);
 }
 
+fn sample_art_sharp(
+    tex: texture_2d<f32>,
+    samp: sampler,
+    local_uv: vec2<f32>,
+    aspect: f32,
+    card_px: f32,
+) -> vec3<f32> {
+    let dims = vec2<f32>(textureDimensions(tex, 0));
+    let texel = 1.0 / max(dims, vec2<f32>(1.0));
+    let uv = cover_uv(local_uv, 1.0, aspect);
+    let visible_texels = select(dims.x, dims.y, aspect >= 1.0);
+    let scale = visible_texels / max(card_px, 1.0);
+
+    var base_col: vec3<f32>;
+    if (scale > 1.35) {
+        // 4-tap rotated-grid supersample avoids mipmap-less aliasing when downscaling HD covers.
+        let r = texel * clamp(scale * 0.30, 0.25, 1.15);
+        let s0 = textureSampleLevel(tex, samp, clamp(uv + vec2<f32>(-0.375, -0.125) * r, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
+        let s1 = textureSampleLevel(tex, samp, clamp(uv + vec2<f32>( 0.125, -0.375) * r, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
+        let s2 = textureSampleLevel(tex, samp, clamp(uv + vec2<f32>( 0.375,  0.125) * r, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
+        let s3 = textureSampleLevel(tex, samp, clamp(uv + vec2<f32>(-0.125,  0.375) * r, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
+        base_col = (s0 + s1 + s2 + s3) * 0.25;
+        let sharp_step = texel * clamp(scale * 0.45, 0.75, 1.5);
+        let n = textureSampleLevel(tex, samp, clamp(uv + vec2<f32>(0.0, -sharp_step.y), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
+        let s = textureSampleLevel(tex, samp, clamp(uv + vec2<f32>(0.0,  sharp_step.y), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
+        let e = textureSampleLevel(tex, samp, clamp(uv + vec2<f32>( sharp_step.x, 0.0), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
+        let w = textureSampleLevel(tex, samp, clamp(uv + vec2<f32>(-sharp_step.x, 0.0), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
+        let avg = (n + s + e + w) * 0.25;
+        let lo = min(base_col, min(min(n, s), min(e, w)));
+        let hi = max(base_col, max(max(n, s), max(e, w)));
+        return clamp(base_col + (base_col - avg) * 0.24, lo, hi);
+    }
+
+    // Mild clamped contrast-adaptive sharpen (zero ringing/halos) for near-1:1 or low-res covers.
+    base_col = textureSampleLevel(tex, samp, uv, 0.0).rgb;
+    let n = textureSampleLevel(tex, samp, clamp(uv + vec2<f32>(0.0, -texel.y), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
+    let s = textureSampleLevel(tex, samp, clamp(uv + vec2<f32>(0.0,  texel.y), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
+    let e = textureSampleLevel(tex, samp, clamp(uv + vec2<f32>( texel.x, 0.0), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
+    let w = textureSampleLevel(tex, samp, clamp(uv + vec2<f32>(-texel.x, 0.0), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
+    let avg = (n + s + e + w) * 0.25;
+    let lo = min(base_col, min(min(n, s), min(e, w)));
+    let hi = max(base_col, max(max(n, s), max(e, w)));
+    return clamp(base_col + (base_col - avg) * 0.32, lo, hi);
+}
+
 fn cover_uv(uv: vec2<f32>, view_aspect: f32, img_aspect: f32) -> vec2<f32> {
     var out = uv - vec2<f32>(0.5);
     if (view_aspect > img_aspect) {
@@ -377,8 +422,8 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
 
         if (d_halo < 2.0) {
             let local_uv = clamp((px - (center - half_sz)) / sz, vec2<f32>(0.0), vec2<f32>(1.0));
-            let a_prev = select(draw_placeholder_art(local_uv, u.color_highlight.w, acc_c, mid_c), textureSampleLevel(t_art_prev, s_lin, cover_uv(local_uv, 1.0, art_aspect_prev), 0.0).rgb, has_art_prev);
-            let a_curr = select(draw_placeholder_art(local_uv, u.color_highlight.w, acc_c, mid_c), textureSampleLevel(t_art_curr, s_lin, cover_uv(local_uv, 1.0, art_aspect_curr), 0.0).rgb, has_art_curr);
+            let a_prev = select(draw_placeholder_art(local_uv, u.color_highlight.w, acc_c, mid_c), sample_art_sharp(t_art_prev, s_lin, local_uv, art_aspect_prev, sz), has_art_prev);
+            let a_curr = select(draw_placeholder_art(local_uv, u.color_highlight.w, acc_c, mid_c), sample_art_sharp(t_art_curr, s_lin, local_uv, art_aspect_curr, sz), has_art_curr);
             var card = mix(a_prev, a_curr, art_fade);
             // Gently settle/dim artwork slightly while paused.
             card *= 0.88 + 0.12 * play_ease;

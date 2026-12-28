@@ -29,7 +29,7 @@ use crate::text::load_system_font_candidates;
 
 const BACKDROP_BLUR_SIZE: u32 = 64;
 const PALETTE_SAMPLE_SIZE: u32 = 32;
-const MAX_ART_TEXTURE_SIZE: u32 = 512;
+const MAX_ART_TEXTURE_SIZE: u32 = 1280;
 const BLUR_RADIUS: usize = 4;
 const BLUR_PASSES: usize = 2;
 const BG_CROSSFADE_SEC: f32 = 1.40;
@@ -1070,12 +1070,13 @@ impl MusicRenderer {
             let (src_w, src_h) = img.dimensions();
             self.art_aspect_curr = (src_w.max(1) as f32 / src_h.max(1) as f32).clamp(0.4, 2.5);
 
-            // Crisp cover card texture capped at 512x512 (<=1 MiB VRAM).
+            // Keep high-res cover art up to 1280 px (e.g. 1280x720 -> 720x720 square crop,
+            // or 1000x1000 native square) using Lanczos3 so line art stays sharp.
             let card_rgba = if src_w.max(src_h) > MAX_ART_TEXTURE_SIZE {
                 img.resize(
                     MAX_ART_TEXTURE_SIZE,
                     MAX_ART_TEXTURE_SIZE,
-                    FilterType::Triangle,
+                    FilterType::Lanczos3,
                 )
                 .to_rgba8()
             } else {
