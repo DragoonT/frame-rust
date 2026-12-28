@@ -487,4 +487,13 @@ Needs two displays of the same aspect ratio.
 - [ ] Change sort, thumbnail size, folder and filters, close to the tray and open again: all are as left.
 - [ ] Ctrl+click and Shift+click pick several wallpapers; the right-click menu adds them to a folder and a playlist, and Escape unpicks.
 - [ ] Playlists: "Change when frame-rust starts" on, quit and start: another wallpaper shows, and nothing changes after "Stop".
+- [ ] Playlists, OLED care: turn it on with rotation off and set `maxMinutes` of `oledCare` in `settings.json` to 5: each display that is on changes after five minutes, also when the app was restarted in between; one that is off, or whose playlist is Off, keeps its wallpaper.
 - [ ] Settings, Hotkeys: add shortcuts for two playlists on one display and "next" on all; each works with the app in the tray, `Ctrl+C` is refused.
+
+## Pause rules, portable updates and returning displays (#293, #299, #304, #305, #307)
+
+- [ ] "Free GPU memory when paused" on, "Create wallpaper cache" off, a scene running: with a maximized window that lets the desktop show, or the pause rule below, the last picture stays and nothing turns black.
+- [ ] "Pause while an app is in use": the wallpaper stops when a small window has the focus, also after a click on the taskbar, and goes on when the desktop is clicked. The app's own window does not stop it.
+- [ ] Two displays, "Pause all displays together": a maximized window on either stops both.
+- [ ] Two displays with a wallpaper each: unplug one and plug it in again; its wallpaper is back within a few seconds and the other never restarted.
+- [ ] A portable copy of the previous release updates itself, starts again, and has one `.frame-rust-backup-*` folder.

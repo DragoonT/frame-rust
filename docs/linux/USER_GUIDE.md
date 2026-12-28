@@ -336,6 +336,9 @@ Under **Per-display playlists**, or on the **Displays** page, each display can h
 and interval, or none (**Off (Manual)**). **Next** moves only that display on. Once a display has its
 own playlist, every display shows its own wallpaper; this has no effect in **Clone** mode.
 
+**OLED Care** keeps one wallpaper from staying on longer than the time you choose, also with
+rotation off and across restarts. Turn off the displays that are not OLED.
+
 ## Keyboard shortcuts
 
 | Keys | Action |

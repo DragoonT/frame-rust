@@ -82,7 +82,7 @@ Library, Discover, Now Playing, displays and settings. The window takes its colo
 
 - **Try on desktop:** see a wallpaper on your real desktop first. Keep it, or it goes back by itself after a minute.
 - **Several displays:** a different wallpaper on each one, the same on all, or one stretched across them (stretching is Windows only).
-- **Playlists:** timed rotation, per display if you like, with *Next Wallpaper* and *Next Playlist* in the tray.
+- **Playlists:** timed rotation, per display if you like, with *Next Wallpaper* and *Next Playlist* in the tray. *OLED care* limits how long one wallpaper stays on.
 - **Your own music:** play a song of yours with any wallpaper.
 - **Pause rules:** fullscreen, maximized, battery, other audio playing, or per application.
 - **Per wallpaper:** alignment, speed, flip, volume and colour adjustments.

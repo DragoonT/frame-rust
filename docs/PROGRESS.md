@@ -289,7 +289,15 @@
   - The README covers the Linux download, limits, build steps and measured memory, CPU and GPU use.
   - The answer to GNOME's global shortcut question is kept either way.
 
+- **Contributions and Windows bugs of 2026-12-28**:
+  - Taken: restoring the wallpaper of a display that comes back (#304), portable copies that update in place (#305), OLED care (#287), muting behind fullscreen or maximized windows on any display (#290) and a sharper cover in Now Playing (#296).
+  - Portable updates keep one backup, not all of them. Unpacking and swapping was run with an archive made as in `build-release.ps1`; a whole update from one release to the next was not.
+  - "Free GPU memory when paused" keeps the last picture on screen always; before, the wallpaper vanished unless "Create wallpaper cache" was on (#293). Checked on the desktop with `2370927443`, old and new build.
+  - New, off by default, Windows only: "Pause while an app is in use" (#299, #307) and "Pause all displays together" (#307). The first was checked on the desktop; the second only by tests, as there was one display.
+  - The clips of `MDLA0007` models are all read, not only the first, so the dancer of `3042809339` dances (#243).
+
 ## Next Up
+- **Pose of `3042809339`**: a click on the dancer should play a pose. `getAnimation()` of an animation layer is not there for scripts yet.
 - **`brightness` on image layers**: in test scenes Wallpaper Engine drew a textured layer the same with brightness 0, 0.5 and 1 (scene versions 1 and 5, HDR on and off). Only solid layers are changed so far (#197); check real wallpapers before changing images.
 - **Keyboard input for web wallpapers** (#111): keys such as `S` do not reach a wallpaper on the desktop, only the mouse does. The owner wants it later. It needs a keyboard listener, so limit it to when the desktop has the focus and weigh antivirus suspicion (#148).
 - **Scene music of `3861480883`** (#157): only the sound effects were reported to play; not tested here (not installed). The issue is closed until the reporter says it persists.

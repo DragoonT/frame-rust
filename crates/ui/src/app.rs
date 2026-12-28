@@ -74,6 +74,9 @@ use crate::youtube::{
     probe_youtube_url, save_youtube_stream_wallpaper,
 };
 
+#[cfg(windows)]
+#[path = "app_displays.rs"]
+mod displays;
 #[path = "app_browse.rs"]
 mod picker;
 #[path = "app_trial.rs"]
@@ -540,6 +543,12 @@ fn start_download(running: &mut BTreeMap<String, bool>, id: &str, apply: bool) -
     true
 }
 
+enum PendingUpdate {
+    Msi(PathBuf),
+    #[cfg(windows)]
+    Portable(crate::updater::portable::Prepared),
+}
+
 /// Top-level `frame-ui` desktop manager controller.
 pub struct UiApp {
     config: UiAppConfig,
@@ -594,10 +603,10 @@ pub struct UiApp {
     update_rx: Receiver<UpdateCheckResult>,
     update_progress_tx: Sender<UpdateDownloadProgress>,
     update_progress_rx: Receiver<UpdateDownloadProgress>,
-    install_update_tx: Sender<Result<PathBuf, String>>,
-    install_update_rx: Receiver<Result<PathBuf, String>>,
+    install_update_tx: Sender<Result<PendingUpdate, String>>,
+    install_update_rx: Receiver<Result<PendingUpdate, String>>,
     update_download_in_flight: bool,
-    pending_update_msi: Option<PathBuf>,
+    pending_update: Option<PendingUpdate>,
     latest_update: Option<UpdateCheckResult>,
     upkeep: upkeep::Upkeep,
     we_installed: bool,
@@ -812,7 +821,7 @@ impl UiApp {
             install_update_tx,
             install_update_rx,
             update_download_in_flight: false,
-            pending_update_msi: None,
+            pending_update: None,
             latest_update: None,
             upkeep: upkeep::Upkeep::new(check_updates_online),
             we_installed,
@@ -929,6 +938,8 @@ impl UiApp {
         let started = Instant::now();
         let mut last_telemetry = Instant::now();
         let mut last_workshop_watch = Instant::now();
+        #[cfg(windows)]
+        let mut displays = displays::DisplayChanges::default();
 
         while self.running {
             if let Some(limit) = self.config.max_seconds
@@ -1251,12 +1262,9 @@ impl UiApp {
             while let Ok(dl_res) = self.install_update_rx.try_recv() {
                 self.update_download_in_flight = false;
                 match dl_res {
-                    Ok(msi_path) => {
-                        tracing::info!(
-                            msi = %msi_path.display(),
-                            "update installer verified; shutting down frame-rust for clean upgrade"
-                        );
-                        self.pending_update_msi = Some(msi_path);
+                    Ok(update) => {
+                        tracing::info!("update verified; shutting down frame-rust for upgrade");
+                        self.pending_update = Some(update);
                         self.running = false;
                         break;
                     }
@@ -1453,6 +1461,10 @@ impl UiApp {
                 }
             }
 
+            // Poll worker exits before restoring a display that just returned.
+            #[cfg(windows)]
+            self.follow_windows_displays(&mut displays);
+
             // Event-driven Win32 wait: 0 ms latency for input/resize/minimize and duplicate-launch
             // single-instance activation, with near-0% idle CPU. Poll faster briefly during overlap
             // wallpaper hotswaps so the retiring worker exits within ~25 ms of frame 1.
@@ -1511,10 +1523,16 @@ impl UiApp {
         self.delete_doomed();
         self.single_instance = None;
 
-        // If shutting down for an auto-update, spawn the detached MSI upgrade helper AFTER all
-        // workers, UI handles, and mutexes are released so `msiexec` overwrites cleanly and
-        // automatically relaunches the upgraded `frame-rust.exe`.
-        if let Some(msi_path) = self.pending_update_msi.take() {
+        // Apply a staged ZIP or launch the MSI helper only after workers, UI handles
+        // and the instance mutex have been released.
+        if let Some(update) = self.pending_update.take() {
+            #[cfg(windows)]
+            let msi_path = match update {
+                PendingUpdate::Msi(path) => path,
+                PendingUpdate::Portable(package) => return package.install(&self.config),
+            };
+            #[cfg(not(windows))]
+            let PendingUpdate::Msi(msi_path) = update;
             let current_exe = std::env::current_exe().ok();
             if let Err(err) =
                 launch_detached_msi_upgrade(&msi_path, std::process::id(), current_exe.as_deref())
@@ -1708,7 +1726,8 @@ impl UiApp {
         if self.settings.wallpapers_stopped {
             return true;
         }
-        let assignments = self.settings.worker_assignments(&connected_monitors());
+        let connected = connected_monitors();
+        let assignments = self.settings.worker_assignments(&connected);
         if assignments.is_empty() {
             return false;
         }
@@ -1726,6 +1745,14 @@ impl UiApp {
             }
         } else {
             for (mon_key, wp_path) in assignments {
+                #[cfg(windows)]
+                if !connected.contains(&mon_key) {
+                    // Keep the assignment for the next WM_DISPLAYCHANGE.
+                    if connected.is_empty() {
+                        all_ok = false;
+                    }
+                    continue;
+                }
                 let title = self.find_title_for_path(&wp_path);
                 if let Err(err) =
                     self.supervisor
@@ -2556,6 +2583,27 @@ impl UiApp {
                 };
                 self.push_state_to_ui(toast);
             }
+            UiRequest::SaveOledCare {
+                enabled,
+                max_minutes,
+                excluded_displays,
+            } => {
+                let care = &mut self.settings.oled_care;
+                care.enabled = enabled;
+                care.max_minutes = max_minutes;
+                care.excluded_displays = excluded_displays;
+                if !enabled {
+                    care.shown.clear();
+                }
+                self.settings.sanitize();
+                self.save_settings();
+                // Look at the displays now, not only after the usual wait.
+                self.rotation_check = Instant::now();
+                self.push_state_to_ui(Some(UiToast {
+                    kind: "ok".into(),
+                    message: self.tr_ui("toast.oledCareUpdated", "OLED care updated"),
+                }));
+            }
             UiRequest::SaveShortcuts { shortcuts } => {
                 self.settings.shortcuts = shortcuts;
                 self.settings.sanitize();
@@ -2879,6 +2927,11 @@ impl UiApp {
                 wallpaper_cache,
                 smooth_transition,
                 mute_on_other_audio,
+                mute_on_fullscreen,
+                mute_on_maximized,
+                pause_on_focus,
+                pause_all_displays,
+                resume_audio_minutes,
                 display_mode,
                 default_monitor,
                 global_hotkeys_enabled,
@@ -2959,6 +3012,21 @@ impl UiApp {
                 }
                 if let Some(mo) = mute_on_other_audio {
                     self.settings.mute_on_other_audio = mo;
+                }
+                if let Some(mute) = mute_on_fullscreen {
+                    self.settings.mute_on_fullscreen = mute;
+                }
+                if let Some(mute) = mute_on_maximized {
+                    self.settings.mute_on_maximized = mute;
+                }
+                if let Some(focus) = pause_on_focus {
+                    self.settings.pause_on_focus = focus;
+                }
+                if let Some(all) = pause_all_displays {
+                    self.settings.pause_all_displays = all;
+                }
+                if let Some(minutes) = resume_audio_minutes {
+                    self.settings.resume_audio_minutes = minutes.min(1440);
                 }
                 if let Some(dm) = display_mode {
                     self.settings.display_mode = dm;
@@ -3856,6 +3924,36 @@ impl UiApp {
                 msi_name,
                 release_url,
             } => {
+                #[cfg(windows)]
+                if is_portable_install()
+                    && self
+                        .latest_update
+                        .as_ref()
+                        .is_some_and(|u| u.update_available && u.portable.is_some())
+                {
+                    if self.update_download_in_flight {
+                        return;
+                    }
+                    self.update_download_in_flight = true;
+                    let tx = self.install_update_tx.clone();
+                    let ptx = self.update_progress_tx.clone();
+                    std::thread::spawn(move || {
+                        let result = crate::updater::portable::download(|p| {
+                            let _ = ptx.send(p);
+                        });
+                        if let Err(err) = &result {
+                            let _ = ptx.send(UpdateDownloadProgress {
+                                stage: "error".into(),
+                                percent: 0,
+                                downloaded_bytes: 0,
+                                total_bytes: 0,
+                                message: err.clone(),
+                            });
+                        }
+                        let _ = tx.send(result.map(PendingUpdate::Portable));
+                    });
+                    return;
+                }
                 if is_portable_install() {
                     if let Some(url) = release_url {
                         let _ = open_external_uri(&url);
@@ -3895,7 +3993,7 @@ impl UiApp {
                                 let _ = ptx.send(prog);
                             },
                         );
-                        let _ = tx.send(res);
+                        let _ = tx.send(res.map(PendingUpdate::Msi));
                     });
                 } else if let Some(url) = release_url {
                     let _ = open_external_uri(&url);
@@ -4104,6 +4202,10 @@ impl UiApp {
             self.playlist_last_cycles.clear();
             return;
         }
+        if settings.oled_care.enabled {
+            self.change_worn_displays(now);
+        }
+        let settings = &self.settings;
         if settings.playlist_interval_minutes == 0
             && !settings
                 .monitor_playlists
@@ -4141,6 +4243,30 @@ impl UiApp {
         if !due_targets.is_empty() {
             self.advance_playlist_for_targets(&due_targets, false);
         }
+    }
+
+    /// Moves on the OLED displays that showed one wallpaper for the longest time allowed.
+    fn change_worn_displays(&mut self, now: Instant) {
+        if self.library.is_empty() {
+            return;
+        }
+        let connected = enumerate_monitors()
+            .ok()
+            .map(|ms| ms.into_iter().map(|m| m.device_name).collect());
+        let showing = shown_on_oled(&self.settings, connected.as_ref());
+        // The clock of the system, because `Instant` starts again with the computer.
+        let unix_now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let before = self.settings.oled_care.shown.clone();
+        let due = self.settings.oled_care.note_shown(&showing, unix_now);
+        if self.settings.oled_care.shown != before {
+            self.save_settings();
+        }
+        for target in &due {
+            self.playlist_last_cycles.insert(target.clone(), now);
+        }
+        self.advance_playlist_for_targets(&due, false);
     }
 
     /// Removes every assignment of the wallpaper with the normalized path `norm`.
@@ -4557,6 +4683,37 @@ fn rotation_targets(settings: &AppSettings, connected: Option<&BTreeSet<String>>
         .collect()
 }
 
+/// The displays OLED care looks after, each with the normalized key of its wallpaper. Unlike
+/// [`rotation_targets`] these are all displays with a wallpaper, also beside a default display.
+/// Those whose rotation is set to Off keep theirs.
+fn shown_on_oled(
+    settings: &AppSettings,
+    connected: Option<&BTreeSet<String>>,
+) -> Vec<(String, String)> {
+    let shared = rotation_targets(settings, connected);
+    let excluded = &settings.oled_care.excluded_displays;
+    let targets = match connected {
+        Some(connected)
+            if settings.display_mode.eq_ignore_ascii_case("per_monitor")
+                && shared != ["default"] =>
+        {
+            connected.difference(excluded).cloned().collect()
+        }
+        // One wallpaper on every display: it changes unless none of them is OLED.
+        Some(connected) if connected.is_subset(excluded) => Vec::new(),
+        _ => shared,
+    };
+    targets
+        .into_iter()
+        .filter(|t| effective_monitor_playlist(settings, t) != EffectivePlaylistSource::Off)
+        .filter_map(|t| {
+            let wallpaper = &settings.assignment_for_monitor(&t)?.wallpaper_path;
+            let key = normalize_wallpaper_key(wallpaper);
+            Some((t, key))
+        })
+        .collect()
+}
+
 /// Where the search for the next wallpaper of an ordered list begins: after the last pick, or,
 /// without one (as after a start), after what is shown.
 fn ordered_start_index(cursor: Option<usize>, keys: &[&str], current: &str) -> usize {
@@ -4920,6 +5077,40 @@ mod tests {
         // Cloned displays always show one wallpaper.
         s.display_mode = "clone".into();
         assert_eq!(rotation_targets(&s, Some(&both)), ["default"]);
+    }
+
+    #[test]
+    fn oled_care_covers_every_display_with_a_wallpaper_but_the_excluded_ones() {
+        let both: BTreeSet<String> = [D1, D2].map(String::from).into();
+        let displays = |s: &AppSettings| -> Vec<String> {
+            shown_on_oled(s, Some(&both))
+                .into_iter()
+                .map(|(display, _)| display)
+                .collect()
+        };
+        // Also beside a default display, which alone would rotate.
+        let mut s = settings("per_monitor", D1, &[D1, D2]);
+        assert_eq!(displays(&s), [D1, D2]);
+        s.oled_care.excluded_displays.insert(D1.into());
+        assert_eq!(displays(&s), [D2]);
+        s.set_monitor_playlist(
+            D2,
+            MonitorPlaylistConfig {
+                playlist_id: Some(MONITOR_PLAYLIST_OFF.into()),
+                interval_minutes: None,
+            },
+        );
+        assert!(displays(&s).is_empty());
+
+        // One wallpaper on all displays stays one.
+        let mut s = settings("per_monitor", "default", &["default"]);
+        s.oled_care.excluded_displays.insert(D1.into());
+        assert_eq!(displays(&s), ["default"]);
+        s.oled_care.excluded_displays.insert(D2.into());
+        assert!(displays(&s).is_empty());
+
+        // A display without a wallpaper is left alone.
+        assert_eq!(displays(&settings("per_monitor", "default", &[D2])), [D2]);
     }
 
     #[test]

@@ -1535,7 +1535,16 @@
     return ul;
   }
 
+  function updatePackage(upd) {
+    if (state.isPortableInstall) return upd.portable || null;
+    return upd.msiUrl ? { name: upd.msiName, size: upd.msiSizeBytes } : null;
+  }
+
   function updateStageText(prog) {
+    if (state.isPortableInstall && prog) {
+      if (prog.stage === "downloading") return t("update.downloading", "Downloading…");
+      if (prog.stage === "verifying") return t("ob.checking", "Checking…") + " SHA-256";
+    }
     switch (prog && prog.stage) {
       case "connecting":
         return t("update.stage.connecting", "Connecting to GitHub Releases…");
@@ -1577,7 +1586,9 @@
         ? t("update.downloadingPct", "Downloading {pct}%", { pct: prog.percent })
         : t("update.updating", "Updating…");
     } else if (isDone) {
-      headerLabel.textContent = t("update.installerReady", "Installer Ready");
+      headerLabel.textContent = state.isPortableInstall
+        ? t("update.updating", "Updating…")
+        : t("update.installerReady", "Installer Ready");
     } else {
       headerLabel.textContent = t("update.updateVersion", "Update {version}", { version: latestVer });
     }
@@ -1588,9 +1599,10 @@
     document.getElementById("upd-cur-ver").textContent = `v${state.appVersion}`;
     document.getElementById("upd-new-ver").textContent = latestVer;
     const sizeEl = document.getElementById("upd-size-pill");
-    if (upd.msiSizeBytes && upd.msiSizeBytes > 0) {
+    const pkg = updatePackage(upd);
+    if (pkg && pkg.size > 0) {
       sizeEl.hidden = false;
-      sizeEl.textContent = formatBytes(upd.msiSizeBytes);
+      sizeEl.textContent = formatBytes(pkg.size);
     } else {
       sizeEl.hidden = true;
     }
@@ -1634,20 +1646,22 @@
           ? t("update.downloaded", "{size} downloaded", { size: downloadedSize })
           : t("update.connecting", "Connecting…"));
       document.getElementById("upd-progress-bytes").textContent = bytesText;
-      document.getElementById("upd-progress-hint").textContent = isDone
-        ? t("update.setupLaunched", "Setup Wizard launched")
-        : (upd.msiName || t("update.verifiedMsi", "Verified MSI installer"));
+      document.getElementById("upd-progress-hint").textContent = state.isPortableInstall
+        ? (pkg?.name || "Portable ZIP")
+        : isDone
+          ? t("update.setupLaunched", "Setup Wizard launched")
+          : (upd.msiName || t("update.verifiedMsi", "Verified MSI installer"));
 
       installBtn.disabled = true;
       installBtn.textContent = isDone
-        ? t("update.installerLaunched", "Installer Launched")
+        ? (state.isPortableInstall ? t("update.updating", "Updating…") : t("update.installerLaunched", "Installer Launched"))
         : t("update.downloadingPctEllipsis", "Downloading {pct}%…", { pct });
       dismissBtn.textContent = isDone ? t("update.close", "Close") : t("update.hide", "Hide");
     } else {
       errBox.hidden = true;
       progCard.hidden = true;
       installBtn.disabled = false;
-      installBtn.textContent = (upd.msiUrl && !state.isPortableInstall)
+      installBtn.textContent = pkg
         ? t("update.downloadInstall", "Download & Install")
         : t("update.openDownloadPage", "Open Download Page");
       dismissBtn.textContent = t("update.later", "Later");
@@ -4109,6 +4123,21 @@
     document.getElementById("set-wallpaper-cache").disabled = off;
   }
 
+  /** The timer ends the silence of the two window rules, so it needs one of them and any sound. */
+  function syncResumeAudioCard() {
+    const checked = (id) => document.getElementById(id).checked;
+    const muted = checked("set-muted");
+    const off = muted || !(checked("set-mute-fs") || checked("set-mute-max"));
+    const card = document.getElementById("card-resume-audio");
+    card.classList.toggle("needs-other", off);
+    card.title = !off
+      ? ""
+      : muted
+        ? t("settings.resumeAudioMuted", "Turn off \"Mute all wallpaper audio\" to use this option.")
+        : t("settings.resumeAudioNeeds", "Turn on one of the two options above to use this one.");
+    document.getElementById("set-resume-audio").disabled = off;
+  }
+
   /**
    * Fills the Settings form without reverting unsaved edits: a state push (an app rule added,
    * a wallpaper applied) only overwrites a control whose saved value changed.
@@ -4140,6 +4169,7 @@
     syncFpsPresetButtons(Number(document.getElementById("set-fps").value));
     syncQualityPresetButtons();
     syncWallpaperCacheCard();
+    syncResumeAudioCard();
   }
 
   function fillSettingsForm() {
@@ -4165,6 +4195,8 @@
     );
     document.getElementById("set-pause-fs").checked = Boolean(state.settings.pauseOnFullscreen);
     document.getElementById("set-pause-max").checked = Boolean(state.settings.pauseOnMaximized);
+    document.getElementById("set-pause-focus").checked = Boolean(state.settings.pauseOnFocus);
+    document.getElementById("set-pause-all").checked = Boolean(state.settings.pauseAllDisplays);
     document.getElementById("set-pause-bat").checked = Boolean(state.settings.pauseOnBatterySaver);
     const pauseBatteryEl = document.getElementById("set-pause-battery");
     if (pauseBatteryEl) pauseBatteryEl.checked = Boolean(state.settings.pauseOnBattery);
@@ -4175,6 +4207,9 @@
     document.getElementById("set-smooth-transition").checked = state.settings.smoothTransition !== false;
     const muteOtherEl = document.getElementById("set-mute-other-audio");
     if (muteOtherEl) muteOtherEl.checked = Boolean(state.settings.muteOnOtherAudio);
+    document.getElementById("set-mute-fs").checked = Boolean(state.settings.muteOnFullscreen);
+    document.getElementById("set-mute-max").checked = Boolean(state.settings.muteOnMaximized);
+    document.getElementById("set-resume-audio").value = String(state.settings.resumeAudioMinutes || 0);
     const hotkeysEl = document.getElementById("set-global-hotkeys");
     if (hotkeysEl) hotkeysEl.checked = state.settings.globalHotkeysEnabled !== false;
     document.getElementById("set-playlist-interval").value = String(state.settings.playlistIntervalMinutes || 0);
@@ -4366,7 +4401,79 @@
     });
   }
 
+  function saveOledCare() {
+    const excluded = new Set((state.settings.oledCare || {}).excludedDisplays || []);
+    // A display that is unplugged now keeps its choice.
+    for (const box of document.querySelectorAll("#oled-displays input")) {
+      if (box.checked) excluded.delete(box.value); else excluded.add(box.value);
+    }
+    post({
+      cmd: "saveOledCare",
+      enabled: document.getElementById("oled-enabled").checked,
+      maxMinutes: Number(document.getElementById("oled-max-minutes").value),
+      excludedDisplays: [...excluded],
+    });
+  }
+
+  /** Why OLED care cannot change the wallpaper of a display, or "" when it can. */
+  function oledCareProblem(deviceName) {
+    const own = ((state.settings.monitorPlaylists || {})[deviceName] || {}).playlistId;
+    if (own === "__off__") {
+      return t("settings.oledCare.off", "The playlist of this display is set to Off, so its wallpaper stays");
+    }
+    const id = own || state.activePlaylistIdDraft;
+    const playlist = id !== "__all__" && state.playlistsDraft.find((p) => p.id === id);
+    if (playlist && (playlist.items || []).length < 2) {
+      return t("settings.oledCare.few", "\"{name}\" needs at least two wallpapers", { name: playlist.name });
+    }
+    return "";
+  }
+
+  function renderOledCare() {
+    const care = state.settings.oledCare || {};
+    document.getElementById("oled-enabled").checked = Boolean(care.enabled);
+    document.getElementById("oled-options").hidden = !care.enabled;
+    const select = document.getElementById("oled-max-minutes");
+    const minutes = String(care.maxMinutes || 30);
+    // A time written into settings.json by hand is shown as it is.
+    if (![...select.options].some((o) => o.value === minutes)) {
+      select.add(new Option(t("settings.oledMax.other", "{count} minutes", { count: minutes }), minutes));
+    }
+    select.value = minutes;
+
+    const list = document.getElementById("oled-displays");
+    list.innerHTML = "";
+    for (const m of state.monitors || []) {
+      const row = document.createElement("div");
+      row.className = "per-display-playlist-row";
+      const info = document.createElement("div");
+      info.className = "per-display-playlist-info";
+      const name = document.createElement("strong");
+      name.textContent = `${m.label}${m.isPrimary ? ` · ${t("displays.primary", "Primary")}` : ""}`;
+      const note = document.createElement("span");
+      const on = !(care.excludedDisplays || []).includes(m.deviceName);
+      const problem = on ? oledCareProblem(m.deviceName) : "";
+      note.textContent = problem || `\u200e${m.width}×${m.height}\u200e · \u200e${m.deviceName}`;
+      note.classList.toggle("oled-problem", Boolean(problem));
+      info.append(name, note);
+      const toggle = document.createElement("label");
+      toggle.className = "win-toggle";
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.value = m.deviceName;
+      box.checked = on;
+      box.setAttribute("aria-label", m.label);
+      box.addEventListener("change", saveOledCare);
+      const track = document.createElement("span");
+      track.className = "win-toggle-track";
+      toggle.append(box, track);
+      row.append(info, toggle);
+      list.appendChild(row);
+    }
+  }
+
   function renderPlaylistsManager() {
+    renderOledCare();
     const sel = document.getElementById("set-active-playlist");
     const list = document.getElementById("playlists-list");
     if (!sel || !list) return;
@@ -5004,7 +5111,8 @@
     });
     document.getElementById("btn-update-install").addEventListener("click", () => {
       if (!state.updateInfo) return;
-      if (state.isPortableInstall || !state.updateInfo.msiUrl) {
+      const pkg = updatePackage(state.updateInfo);
+      if (!pkg) {
         if (state.updateInfo.releaseUrl) {
           post({ cmd: "openExternalUrl", url: state.updateInfo.releaseUrl });
         }
@@ -5016,14 +5124,14 @@
         stage: "connecting",
         percent: 0,
         downloadedBytes: 0,
-        totalBytes: state.updateInfo.msiSizeBytes || 0,
+        totalBytes: pkg.size || 0,
         message: t("update.stage.connecting", "Connecting to GitHub Releases…"),
       };
       renderUpdateBanner();
       post({
         cmd: "installUpdate",
-        msi_url: state.updateInfo.msiUrl || null,
-        msi_name: state.updateInfo.msiName || null,
+        msi_url: state.isPortableInstall ? null : state.updateInfo.msiUrl,
+        msi_name: state.isPortableInstall ? null : state.updateInfo.msiName || null,
         release_url: state.updateInfo.releaseUrl || null,
       });
     });
@@ -5426,6 +5534,9 @@
       });
     });
     document.getElementById("set-pause-free-mem").addEventListener("change", syncWallpaperCacheCard);
+    for (const id of ["set-muted", "set-mute-fs", "set-mute-max"]) {
+      document.getElementById(id).addEventListener("change", syncResumeAudioCard);
+    }
     document.getElementById("set-fps").addEventListener("input", (e) => {
       syncFpsPresetButtons(Number(e.target.value));
       state.qualityDraft.preset = detectMatchingQualityPreset();
@@ -5529,6 +5640,8 @@
         muted: document.getElementById("set-muted").checked,
         pause_on_fullscreen: document.getElementById("set-pause-fs").checked,
         pause_on_maximized: document.getElementById("set-pause-max").checked,
+        pause_on_focus: document.getElementById("set-pause-focus").checked,
+        pause_all_displays: document.getElementById("set-pause-all").checked,
         pause_on_battery_saver: document.getElementById("set-pause-bat").checked,
         pause_on_battery: document.getElementById("set-pause-battery").checked,
         pause_on_energy_saver: document.getElementById("set-pause-energy").checked,
@@ -5536,6 +5649,9 @@
         wallpaper_cache: document.getElementById("set-wallpaper-cache").checked,
         smooth_transition: document.getElementById("set-smooth-transition").checked,
         mute_on_other_audio: document.getElementById("set-mute-other-audio").checked,
+        mute_on_fullscreen: document.getElementById("set-mute-fs").checked,
+        mute_on_maximized: document.getElementById("set-mute-max").checked,
+        resume_audio_minutes: Number(document.getElementById("set-resume-audio").value) || 0,
         default_monitor: (document.getElementById("set-default-monitor") && document.getElementById("set-default-monitor").value) || "default",
         global_hotkeys_enabled: document.getElementById("set-global-hotkeys").checked,
         high_perf_gpu: document.getElementById("set-gpu").value === "high",
@@ -5570,6 +5686,9 @@
     });
     for (const id of ["set-playlist-interval", "set-playlist-fav", "set-playlist-shuffle", "set-playlist-on-start"]) {
       document.getElementById(id).addEventListener("change", saveRotation);
+    }
+    for (const id of ["oled-enabled", "oled-max-minutes"]) {
+      document.getElementById(id).addEventListener("change", saveOledCare);
     }
 
     document.getElementById("btn-add-shortcut").addEventListener("click", (e) => {
