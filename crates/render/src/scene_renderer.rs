@@ -3978,6 +3978,7 @@ impl SceneRenderer {
                 };
 
                 let mut submeshes = Vec::new();
+                let mut blended_submeshes = Vec::new();
                 for (sub_idx, sub) in mdl.submeshes.iter().enumerate() {
                     if sub.submesh_kind != 0 || sub.vertices.is_empty() || sub.indices.is_empty() {
                         continue;
@@ -4093,12 +4094,19 @@ impl SceneRenderer {
                         &fallback_white,
                         &mut stats,
                     ) {
-                        Ok(pass) => submeshes.push(PreparedModelSubmesh {
-                            vertex_buffer: vb,
-                            index_buffer: ib,
-                            index_count: sub.indices.len() as u32,
-                            pass,
-                        }),
+                        Ok(pass) => {
+                            let part = PreparedModelSubmesh {
+                                vertex_buffer: vb,
+                                index_buffer: ib,
+                                index_count: sub.indices.len() as u32,
+                                pass,
+                            };
+                            if blends_with_what_is_behind(&mat_pass) {
+                                blended_submeshes.push(part);
+                            } else {
+                                submeshes.push(part);
+                            }
+                        }
                         Err(err) => {
                             tracing::warn!(
                                 layer = %obj.name,
@@ -4110,6 +4118,10 @@ impl SceneRenderer {
                         }
                     }
                 }
+
+                // What shows through a part has to be drawn before it: the eyes behind the holes of
+                // a face, whichever of them the file has first.
+                submeshes.append(&mut blended_submeshes);
 
                 if submeshes.is_empty() {
                     skipped_layers.push(format!(
@@ -12280,6 +12292,15 @@ fn make_depth_stencil(
     })
 }
 
+/// Whether a part of a 3D model lets through what was drawn before it.
+fn blends_with_what_is_behind(pass: &MaterialPass) -> bool {
+    pass.blending.as_deref().is_some_and(|blending| {
+        !["normal", "opaque", "none", "alphatocoverage"]
+            .iter()
+            .any(|solid| blending.eq_ignore_ascii_case(solid))
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 fn compile_model3d_submesh_pass(
     gpu: &GpuContext,
@@ -16500,6 +16521,18 @@ void main() {
             "expected particle motion between t=0 and t=1, got mae={}",
             diff.mae
         );
+    }
+
+    #[test]
+    fn parts_that_let_the_eyes_through_are_drawn_after_them() {
+        let blends = |blending: Option<&str>| {
+            blends_with_what_is_behind(&MaterialPass {
+                blending: blending.map(str::to_string),
+                ..Default::default()
+            })
+        };
+        assert!(blends(Some("translucent")) && blends(Some("Additive")));
+        assert!(!blends(None) && !blends(Some("normal")) && !blends(Some("alphatocoverage")));
     }
 
     #[test]

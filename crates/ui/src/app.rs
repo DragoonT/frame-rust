@@ -1734,7 +1734,8 @@ impl UiApp {
                     self.supervisor.stop_monitor(&key);
                 }
             }
-            self.supervisor.restore_audio(&self.settings);
+            self.supervisor
+                .restore_audio_with_monitors(&self.settings, &connected);
             self.sync_tray_tooltip();
         }
         self.push_state_to_ui(None);

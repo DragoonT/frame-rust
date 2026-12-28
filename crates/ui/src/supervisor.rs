@@ -523,7 +523,7 @@ impl WallpaperSupervisor {
                 update_lockscreen,
             );
         }
-        self.restore_audio(settings);
+        self.restore_audio_with_monitors(settings, connected);
         Ok(())
     }
 
@@ -706,12 +706,21 @@ impl WallpaperSupervisor {
                 update_lockscreen,
             );
         }
-        self.restore_audio(settings);
+        self.restore_audio_with_monitors(settings, connected);
         Ok(())
     }
 
     /// Restarts one muted duplicate with sound if the worker that played its wallpaper is gone.
     pub fn restore_audio(&mut self, settings: &AppSettings) {
+        self.restore_audio_with_monitors(settings, &connected_monitors());
+    }
+
+    // Keep audio handoff on the same display snapshot as the wallpaper change.
+    pub(crate) fn restore_audio_with_monitors(
+        &mut self,
+        settings: &AppSettings,
+        connected: &BTreeSet<String>,
+    ) {
         if self.paused {
             return;
         }
@@ -722,13 +731,14 @@ impl WallpaperSupervisor {
             return;
         };
         let (key, path, title) = (key.clone(), slot.wallpaper_path.clone(), slot.title.clone());
-        let connected = connected_monitors();
+        let fallback;
         let connected = if connected.is_empty() {
-            self.workers.keys().cloned().collect()
+            fallback = self.workers.keys().cloned().collect();
+            &fallback
         } else {
             connected
         };
-        if let Err(err) = self.apply_with_monitors(&key, path, Some(title), settings, &connected) {
+        if let Err(err) = self.apply_with_monitors(&key, path, Some(title), settings, connected) {
             tracing::warn!("could not restore the sound on {key}: {err}");
         }
     }
@@ -1621,7 +1631,7 @@ impl WallpaperSupervisor {
             }
             result
         };
-        self.restore_audio(settings);
+        self.restore_audio_with_monitors(settings, connected);
         result
     }
 

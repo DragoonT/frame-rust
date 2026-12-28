@@ -589,6 +589,11 @@ fn run_web_event_loop(
     let mut media_rev = 0u64;
     let mut timeline_rev = 0u64;
     let mut sent_silent_audio = true;
+    // GTK receives Plasma hover directly on the web window's own connection.
+    #[cfg(target_os = "linux")]
+    let sample_cursor = host.embed_target().private_display.is_none();
+    #[cfg(windows)]
+    let sample_cursor = true;
     let mut last_cursor_sent: Option<(String, i32, i32, u8)> = None;
     let mut prev_lbutton_down = false;
     let mut active_drag_monitor: Option<String> = None;
@@ -749,7 +754,8 @@ fn run_web_event_loop(
         let wheel = host.take_raw_wheel();
         #[cfg(windows)]
         let mut over_desktop = false;
-        if let Some(cursor) = host.sample_cursor_now()
+        if sample_cursor
+            && let Some(cursor) = host.sample_cursor_now()
             && let Some(view) = views.get(&cursor.monitor_device)
             && !view.is_paused()
         {
