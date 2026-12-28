@@ -45,8 +45,9 @@ pub struct Renderer {
     pub type_: Typesetter,
     target: ID2D1DCRenderTarget,
     bitmaps: HashMap<usize, (Arc<Picture>, ID2D1Bitmap)>,
-    /// Covers in two colours, by the cover and the colours.
-    duotones: HashMap<(usize, String), Arc<Picture>>,
+    /// Covers in two colours, by the cover and the colours, with the cover they were made of: its
+    /// address stands for it only as long as it is there.
+    duotones: HashMap<(usize, String), (Arc<Picture>, Arc<Picture>)>,
     /// The wallpaper behind glass, by the scene and the look.
     glass: RefCell<HashMap<(u64, String), ID2D1Bitmap>>,
     /// Specks by their strength.
@@ -386,10 +387,9 @@ impl Renderer {
             None => {
                 let bitmap = self.opaque(scene.width, scene.height, &scene.behind(look))?;
                 let mut kept = self.glass.borrow_mut();
-                // Those of earlier scenes are not asked for again.
-                if kept.len() >= 24 {
-                    kept.clear();
-                }
+                // Those of earlier scenes are not asked for again; with two monitors the other's is
+                // made once more when its widgets are drawn.
+                kept.retain(|(id, _), _| *id == scene.id);
                 kept.insert(key, bitmap.clone());
                 bitmap
             }
@@ -1397,9 +1397,10 @@ impl Renderer {
     /// `picture` with its shadows in one colour and its lights in another.
     fn duotone(&mut self, picture: &Arc<Picture>, [dark, light]: [[f32; 4]; 2]) -> Arc<Picture> {
         let key = (Arc::as_ptr(picture) as usize, format!("{dark:?}{light:?}"));
-        if let Some(made) = self.duotones.get(&key) {
+        if let Some((_, made)) = self.duotones.get(&key) {
             return Arc::clone(made);
         }
+        self.forget_unseen();
         let mut rgba = picture.rgba.clone();
         for pixel in rgba.as_chunks_mut::<4>().0 {
             let [r, g, b, _] = pixel.map(f32::from);
@@ -1415,11 +1416,32 @@ impl Renderer {
             height: picture.height,
             rgba,
         });
-        if self.duotones.len() >= 8 {
-            self.duotones.clear();
-        }
-        self.duotones.insert(key, Arc::clone(&made));
+        self.duotones
+            .insert(key, (Arc::clone(picture), Arc::clone(&made)));
         made
+    }
+
+    /// Lets go of the pictures that nobody but this keeps, such as the covers of earlier songs.
+    fn forget_unseen(&mut self) {
+        let mut held: HashMap<usize, usize> = HashMap::new();
+        let sources = self.duotones.values().map(|(source, _)| source);
+        for picture in self.bitmaps.values().map(|(p, _)| p).chain(sources) {
+            *held.entry(Arc::as_ptr(picture) as usize).or_default() += 1;
+        }
+        let elsewhere = |picture: &Arc<Picture>| {
+            let ours = held.get(&(Arc::as_ptr(picture) as usize)).copied();
+            Arc::strong_count(picture) > ours.unwrap_or(0)
+        };
+        let made: Vec<usize> = self
+            .duotones
+            .values()
+            .filter(|(source, _)| elsewhere(source))
+            .map(|(_, made)| Arc::as_ptr(made) as usize)
+            .collect();
+        self.bitmaps
+            .retain(|key, (picture, _)| made.contains(key) || elsewhere(picture));
+        self.duotones
+            .retain(|_, (_, m)| made.contains(&(Arc::as_ptr(m) as usize)));
     }
 
     fn bitmap(&mut self, picture: &Arc<Picture>) -> Result<ID2D1Bitmap> {
@@ -1455,10 +1477,7 @@ impl Renderer {
                 &properties,
             )?
         };
-        // Covers change with songs; a handful is all a widget shows at once.
-        if self.bitmaps.len() >= 16 {
-            self.bitmaps.clear();
-        }
+        self.forget_unseen();
         self.bitmaps
             .insert(key, (Arc::clone(picture), bitmap.clone()));
         Ok(bitmap)
@@ -1700,6 +1719,39 @@ impl Renderer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn covers_of_earlier_songs_are_let_go() {
+        let mut renderer = Renderer::new().unwrap();
+        let surface = Surface::new(8, 8).unwrap();
+        let area = RECT {
+            right: 8,
+            bottom: 8,
+            ..RECT::default()
+        };
+        // SAFETY: the surface's DC is there as long as the target is used.
+        unsafe { renderer.target.BindDC(surface.dc(), &area) }.unwrap();
+        let cover = |shade: u8| {
+            Arc::new(Picture {
+                width: 4,
+                height: 4,
+                rgba: vec![shade; 64],
+            })
+        };
+        let ends = [[0.0; 4], [1.0; 4]];
+        let still = cover(1);
+        for song in 0..20 {
+            let playing = cover(song);
+            let two = renderer.duotone(&playing, ends);
+            for picture in [&playing, &two, &still] {
+                renderer.bitmap(picture).unwrap();
+            }
+            assert!(Arc::ptr_eq(&two, &renderer.duotone(&playing, ends)));
+            // This song's and its two colours, the one that stays, and at most the last song's.
+            assert!(renderer.bitmaps.len() <= 5, "{}", renderer.bitmaps.len());
+            assert!(renderer.duotones.len() <= 2);
+        }
+    }
 
     #[test]
     fn a_widget_drawn_in_two_parts_looks_the_same() {

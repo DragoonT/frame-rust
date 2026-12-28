@@ -197,6 +197,52 @@ fn windows_wallpaper() -> Option<PathBuf> {
 mod tests {
     use super::*;
 
+    /// `cargo test -p frame-widgets --release nothing_is_left -- --ignored --nocapture`, with a
+    /// wallpaper running.
+    #[test]
+    #[ignore = "takes pictures of the desktop's wallpaper"]
+    fn nothing_is_left_behind_by_glass() {
+        use windows::Win32::System::Threading::{
+            GR_GDIOBJECTS, GetCurrentProcess, GetGuiResources,
+        };
+
+        use crate::win::preview::{Sitting, draw};
+        let library = crate::library::Library::load(std::path::Path::new(""));
+        let mut renderer = crate::win::render::Renderer::new().unwrap();
+        let instance = crate::config::Instance::default();
+        // SAFETY: counts the objects of this process.
+        let objects = || unsafe { GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS) };
+        let mut before = 0;
+        for round in 0..400 {
+            let scenes = now(&[(r"\\.\DISPLAY1".into(), 1920, 1080)]);
+            let scene = Arc::new(scenes.into_values().next().expect("a wallpaper"));
+            for id in ["frost-numerals", "frost-weather", "tube-clock", "cut-day"] {
+                let sitting = Sitting {
+                    backdrop: Some(crate::backdrop::Backdrop {
+                        scene: Arc::clone(&scene),
+                        at: [20.0, 20.0],
+                        scale: 0.13,
+                    }),
+                    ..Sitting::default()
+                };
+                draw(
+                    &mut renderer,
+                    &library.entries[id],
+                    &instance,
+                    1.0,
+                    &sitting,
+                )
+                .unwrap();
+            }
+            if round == 20 {
+                before = objects();
+            }
+        }
+        let after = objects();
+        println!("GDI objects: {before} after 20 rounds, {after} after 400");
+        assert!(after <= before + 2, "{before} -> {after}");
+    }
+
     #[test]
     fn a_still_wallpaper_is_looked_at_less_and_a_new_one_shown_in_steps() {
         let scene = |v: u8| Scene::shrunk(8, 8, &[v; 256], [0, 1, 2]).unwrap();
