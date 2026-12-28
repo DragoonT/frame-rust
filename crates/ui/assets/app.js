@@ -816,6 +816,16 @@
     renderAll();
   };
 
+  // What a display shows now, for the Widgets tab; null when that is Windows' own picture.
+  window.__frameDeskPicture = function (deviceName) {
+    if (!state.settings || state.settings.syncWindowsWallpaper) return null;
+    if (!state.status || (state.status.state !== "running" && state.status.state !== "paused")) return null;
+    const monitor = state.monitors.find((m) => m.deviceName === deviceName);
+    const wp = monitor && state.library.find((w) => w.normKey === normPath(monitor.assignedPath));
+    if (!wp) return null;
+    return (wp.previewIsAnimated ? wp.previewThumbUrl : wp.previewUrl || wp.previewThumbUrl) || null;
+  };
+
   window.__frameReceiveStatus = function (status) {
     const pills = () => JSON.stringify([state.status.playingPaths, state.status.paused]);
     const before = pills();

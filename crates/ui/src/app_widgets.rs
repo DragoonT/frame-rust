@@ -79,6 +79,8 @@ impl WidgetHost {
 
 impl Drop for WidgetHost {
     fn drop(&mut self) {
+        // While Direct2D is still there to be told: at the end of the thread it is too late.
+        crate::protocol::forget_widget_renderer();
         self.stop();
     }
 }

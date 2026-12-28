@@ -490,14 +490,13 @@ Needs two displays of the same aspect ratio.
 - [ ] Settings, Hotkeys: add shortcuts for two playlists on one display and "next" on all; each works with the app in the tray, `Ctrl+C` is refused.
 
 ## Widgets (Windows)
-- [ ] Widgets tab: the gallery shows pictures; Add puts a widget on the right edge of the desktop.
-- [ ] Drag: it moves, snaps to edges and other widgets, and stays there after the app restarts.
-- [ ] Right click: lock, keep on top, size, remove, open frame-rust.
+- [ ] Widgets tab: the picture is your desktop, with the wallpaper that runs. Add widgets opens the library; a click adds, Back shows it on the picture and on the desktop.
+- [ ] Moving and sizing on the picture moves and sizes the real one within a second, and dragging on the desktop shows on the picture when the tab is opened again.
+- [ ] Panel: another design keeps the place; palettes, colours, a typeface, size and opacity show at once.
+- [ ] Under the pointer: faint, hidden. Click what is behind it. Lock. Keep on top.
+- [ ] Save an arrangement, change things, use it again.
 - [ ] Win+D leaves widgets on screen; a full screen video or game hides them; they return after.
-- [ ] Music widgets follow the player; the buttons skip and pause.
-- [ ] Weather: a typed city shows within a few seconds; a wrong name keeps the dashes.
-- [ ] Calendar: the arrows change the month, the dot returns to today.
-- [ ] A setting changed in the tab shows on the desktop within a second.
-- [ ] A copy of a built-in folder edited by hand in the widgets folder updates on save.
+- [ ] Music: the cassette, tuner and turntable follow the player and their drawn buttons work; VU needles move with sound and fall to rest.
+- [ ] Weather: a typed city shows within a few seconds. World clock: other cities' times are right.
+- [ ] Two monitors with different scaling: pick each in the bar, move a widget to the other.
 - [ ] Removing the last widget ends `frame-tools widgets`; quitting the app ends it too.
-

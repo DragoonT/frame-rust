@@ -39,10 +39,14 @@
   }[kind]);
   const kindOf = (w) => (KINDS.includes(w.category) ? w.category : "misc");
   // Widgets name their settings in English; common ones are known in the app's languages.
-  const label = (text) => t(`widgets.l.${String(text).toLowerCase().replace(/[^a-z0-9]+/g, "-")}`, text);
+  const label = (text) => {
+    const own = t(`widgets.l.${String(text).toLowerCase().replace(/[^a-z0-9]+/g, "-")}`, String(text));
+    return own.charAt(0).toLocaleUpperCase(lang()) + own.slice(1);
+  };
   // Built-in widgets have their names in the app's languages; the user's own keep theirs.
   const nameOf = (w) => (w.user ? w.name : t(`widgets.n.${w.id}`, w.name));
   const aboutOf = (w) => (w.user ? w.description : t(`widgets.d.${w.id}`, w.description));
+  const setName = (set) => t(`widgets.s.${set.toLowerCase()}`, set);
   const widgetOf = (instance) => S.library.find((w) => w.id === instance.widget);
   const selected = () => S.instances.find((i) => i.id === S.sel);
   const screenNow = () => S.screens.find((s) => s.name === S.screen) || S.screens.find((s) => s.primary) || S.screens[0];
@@ -88,7 +92,9 @@
   }
 
   function deskPicture() {
-    return `widget-desk?v=${S.desk}`;
+    const screen = screenNow();
+    const own = screen && window.__frameDeskPicture && window.__frameDeskPicture(screen.name);
+    return own || `widget-desk?v=${S.desk}`;
   }
 
   function fitStage() {
@@ -475,6 +481,7 @@
   let fromPicture = [];
   function readPicture() {
     const img = new Image();
+    S.picture = deskPicture();
     img.onload = () => {
       const c = document.createElement("canvas");
       [c.width, c.height] = [64, 40];
@@ -512,7 +519,7 @@
       fromPicture = light > 0.62 ? [pairs[2], pairs[0], pairs[1]] : pairs;
       if (S.panel === "all") renderPanel();
     };
-    img.src = deskPicture();
+    img.src = S.picture;
   }
 
   function allPanel() {
@@ -581,14 +588,14 @@
     const item = (name, n, on, pick) =>
       node("button", { class: on ? "is-active" : "", "aria-current": on ? "true" : null, onclick: () => { pick(); renderLibrary(); el("wd-wall").scrollTop = 0; } },
         node("span", { text: name }), node("small", { text: String(n) }));
-    const sets = [...new Set(S.library.map((w) => w.set).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    const sets = [...new Set(S.library.map((w) => w.set).filter(Boolean))].sort((a, b) => setName(a).localeCompare(setName(b)));
     const mine = count((w) => w.user);
     el("wd-rail").replaceChildren(
       item(t("widgets.catAll", "Everything"), S.library.length, !S.kind && !S.set, () => { S.kind = S.set = ""; }),
       ...KINDS.filter((k) => count((w) => kindOf(w) === k)).map((k) =>
         item(kindName(k), count((w) => kindOf(w) === k), S.kind === k, () => { S.kind = k; S.set = ""; })),
       node("h3", { text: t("widgets.sets", "Sets") }),
-      ...sets.map((s) => item(s, count((w) => w.set === s), S.set === s, () => { S.set = s; S.kind = ""; })),
+      ...sets.map((s) => item(setName(s), count((w) => w.set === s), S.set === s, () => { S.set = s; S.kind = ""; })),
       mine ? item(t("widgets.yours", "Yours"), mine, S.set === "\u0000", () => { S.set = "\u0000"; S.kind = ""; }) : "");
   }
 
@@ -607,7 +614,7 @@
     const shown = S.library.filter((w) =>
       (!S.kind || kindOf(w) === S.kind)
       && (!S.set || (S.set === "\u0000" ? w.user : w.set === S.set))
-      && (!q || [w.name, w.description, w.set, kindName(kindOf(w)), nameOf(w)].join(" ").toLowerCase().includes(q)));
+      && (!q || [w.name, w.description, w.set, setName(w.set || ""), aboutOf(w), kindName(kindOf(w)), nameOf(w)].join(" ").toLowerCase().includes(q)));
     const order = (a, b) => KINDS.indexOf(kindOf(a)) - KINDS.indexOf(kindOf(b)) || nameOf(a).localeCompare(nameOf(b));
     const groups = new Map();
     for (const w of shown.sort(order)) {
@@ -616,11 +623,11 @@
       groups.get(name).push(w);
     }
     const wall = el("wd-wall");
-    wall.replaceChildren(...[...groups].sort(([a], [b]) => a.localeCompare(b)).map(([name, list]) => {
+    wall.replaceChildren(...[...groups].sort(([a], [b]) => setName(a).localeCompare(setName(b))).map(([name, list]) => {
       const board = node("div", { class: "wd-board" }, ...list.map(piece));
       board.style.backgroundImage = `url("${deskPicture()}")`;
       return node("section", {},
-        name ? node("header", {}, node("h2", { text: name }),
+        name ? node("header", {}, node("h2", { text: setName(name) }),
           node("button", { class: "win-btn", text: t("widgets.addSet", "Add the whole set"), onclick: (e) => add(list.map((w) => w.id), e.currentTarget) })) : null,
         board);
     }));
@@ -712,6 +719,7 @@
     for (const tab of document.querySelectorAll('[data-view="widgets"]')) tab.hidden = false;
     el("nav-widget-count").textContent = String(S.instances.length);
     if (el("view-widgets").classList.contains("is-active")) {
+      if (S.picture !== deskPicture()) readPicture();
       if (S.mode === "library" && !state.library) renderBar();
       else render();
     }

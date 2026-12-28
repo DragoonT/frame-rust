@@ -84,3 +84,12 @@ the user types (Open-Meteo, attribution shown).
 2. Edit mode with resize handles, `.framewidget` sharing, user documentation.
 3. Visual editor, community gallery.
 4. Particle and shader elements, scripts, Rainmeter import if wanted.
+
+## Drawing a set
+
+The first 26 widgets shared one recipe (dark rounded card, one accent, spaced capitals) and were
+thrown away: they looked generated. A set starts from a real thing (an enamel clock, a till
+receipt, a departure board) or a tradition of lettering, and keeps to its materials, proportions
+and type. Two sets must not be mistaken for each other, nor two widgets of a set be one layout
+with other data. Widgets drawn on the wallpaper itself set `on_wallpaper` and take the colours
+chosen for all.
