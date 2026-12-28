@@ -222,8 +222,16 @@ impl DesktopHost {
         self.last_cursor.as_ref()
     }
 
-    /// Starts optional layer-shell tracking on demand and returns the latest cursor snapshot.
+    /// Starts optional cursor tracking on demand and returns the latest cursor snapshot.
     pub fn sample_cursor_now(&mut self) -> Option<&CursorSnapshot> {
+        if self.backend.kind() == BackendKind::Plasma {
+            // The private compositor delivers hover during poll_events. The
+            // snapshot from that dispatch is still current until the next poll.
+            if !self.state.pointer_requested && !self.connection_dead {
+                self.state.request_pointer(&self.queue.handle());
+            }
+            return self.last_cursor();
+        }
         if self.backend.kind() == BackendKind::WlrLayerShell {
             self.cursor_watch
                 .get_or_insert_with(CursorWatch::start)
@@ -688,7 +696,10 @@ impl DesktopHost {
 
     /// Projects the backend's latest cursor report; returns the snapshot only when it changed.
     fn refresh_cursor(&mut self) -> Option<CursorSnapshot> {
-        if self.backend.kind() == BackendKind::WlrLayerShell {
+        if matches!(
+            self.backend.kind(),
+            BackendKind::WlrLayerShell | BackendKind::Plasma
+        ) {
             let snapshot = self.focused_pointer_cursor().or_else(|| {
                 self.cursor_watch
                     .as_ref()
