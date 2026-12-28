@@ -6,19 +6,29 @@
 
 <p align="center">
   Live wallpapers and desktop widgets for Windows, written in Rust.<br />
-  It plays the Wallpaper Engine scenes you already have. Free, open source, and on Linux too.
+  It plays the Wallpaper Engine scenes you already have. Free and open source.
 </p>
 
 <p align="center">
   <a href="https://github.com/aliumutidiz/frame-rust/releases/latest"><img src="docs/assets/button-windows.svg" alt="Download for Windows" height="46" /></a>
   &nbsp;
-  <a href="#linux"><img src="docs/assets/button-linux.svg" alt="Get it for Linux" height="46" /></a>
+  <a href="#linux-experimental"><img src="docs/assets/button-linux.svg" alt="Get it for Linux, experimental" height="46" /></a>
 </p>
 
 <p align="center">
   <a href="https://github.com/aliumutidiz/frame-rust/releases"><img src="https://img.shields.io/github/v/release/aliumutidiz/frame-rust?style=flat-square&color=30363d&labelColor=30363d&label=version" alt="Latest version" /></a>
   <a href="https://github.com/aliumutidiz/frame-rust/releases"><img src="https://img.shields.io/github/downloads/aliumutidiz/frame-rust/total?style=flat-square&color=30363d&labelColor=30363d&label=downloads" alt="Total downloads" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/GPL--3.0-30363d?style=flat-square" alt="GPL-3.0 licence" /></a>
+  <a href="https://rustyard.store/apps/frame-rust/"><img src="https://rustyard.store/badge.svg" alt="Listed on Rustyard" /></a>
+</p>
+
+<p align="center">
+  <a href="https://trendshift.io/repositories/426431?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-426431" target="_blank" rel="noopener noreferrer">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://trendshift.io/api/badge/trendshift/repositories/426431/daily?language=Rust&amp;theme=dark" />
+      <img src="https://trendshift.io/api/badge/trendshift/repositories/426431/daily?language=Rust" alt="frame-rust on Trendshift: Rust repository of the day" width="250" height="55" />
+    </picture>
+  </a>
 </p>
 
 Everything in the picture above was drawn by frame-rust: the scenes, the rain on the cafe window, and the widgets on top. The glass clock blurs the forest that is really behind it.
@@ -72,9 +82,11 @@ The files are not code signed yet, so SmartScreen may ask before the first start
 gh attestation verify <the file you downloaded> --repo aliumutidiz/frame-rust
 ```
 
-### Linux
+<a id="linux"></a>
 
-Newer and still experimental. It is tested mostly on Ubuntu 26.04 with GNOME 50, and also runs on KDE Plasma 6, Arch and Hyprland. The release has a `.deb` and an Arch package; the [Linux guide](docs/linux/USER_GUIDE.md) has the steps for each desktop and what does not work there yet.
+### Linux (experimental)
+
+Newer than the Windows version, and expect rough edges. It is tested mostly on Ubuntu 26.04 with GNOME 50, and also runs on KDE Plasma 6, Arch and Hyprland. The release has a `.deb` and an Arch package; the [Linux guide](docs/linux/USER_GUIDE.md) has the steps for each desktop and what does not work there yet.
 
 ### macOS
 
@@ -111,15 +123,6 @@ A good part of this came from people who sent a pull request or a careful bug re
 <a href="https://github.com/aliumutidiz/frame-rust/graphs/contributors">
   <img src="https://contrib.rocks/image?repo=aliumutidiz/frame-rust" alt="Contributors to frame-rust" />
 </a>
-
-<p align="center">
-  <a href="https://trendshift.io/repositories/426431?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-426431" target="_blank" rel="noopener noreferrer">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://trendshift.io/api/badge/trendshift/repositories/426431/daily?language=Rust&amp;theme=dark" />
-      <img src="https://trendshift.io/api/badge/trendshift/repositories/426431/daily?language=Rust" alt="frame-rust on Trendshift: Rust repository of the day" width="250" height="55" />
-    </picture>
-  </a>
-</p>
 
 <a href="https://www.star-history.com/?repos=aliumutidiz%2Fframe-rust&type=date&legend=top-left">
  <picture>
