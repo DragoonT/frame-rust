@@ -40,15 +40,18 @@ pub(crate) fn cmd_widgets(args: &[String]) -> Result<(), String> {
 
 /// `render-widget <id>... --out <png> [--scale N] [--folder <dir>] [--idle]
 /// [--language tr] [--set key=value]... [--on <picture>] [--at MM-DD-HH-MM] [--weather <WMO code>,<degrees>]
-/// [--bare]`: draws one widget, or several
-/// side by side on a wallpaper-like background.
+/// [--song "title|artist|cover.png"]
+/// [--bare] [--desktop]`: draws one widget, or several
+/// side by side on a wallpaper-like background. With `--desktop` each `<id>@x,y,size` stands where it
+/// says on the picture, one pixel to a unit.
 pub(crate) fn cmd_render_widget(args: &[String]) -> Result<(), String> {
     let mut ids = Vec::new();
     let (mut out, mut scale, mut folder, mut idle) = (None, 2.0f32, None, false);
     let (mut language, mut backdrop) = (sources::user_language(), None);
     let mut instance = Instance::default();
     let mut bare = false;
-    let (mut at, mut weather) = (None, None);
+    let (mut at, mut weather, mut song) = (None, None, None);
+    let mut desktop = false;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         let mut value = || rest.next().ok_or_else(|| format!("{arg} needs a value"));
@@ -56,6 +59,7 @@ pub(crate) fn cmd_render_widget(args: &[String]) -> Result<(), String> {
             "--out" => out = Some(PathBuf::from(value()?)),
             "--scale" => scale = value()?.parse().map_err(|_| "--scale needs a number")?,
             "--folder" => folder = Some(PathBuf::from(value()?)),
+            "--desktop" => desktop = true,
             "--idle" => idle = true,
             "--at" => {
                 let numbers: Vec<u8> = value()?
@@ -66,6 +70,19 @@ pub(crate) fn cmd_render_widget(args: &[String]) -> Result<(), String> {
                     <[u8; 4]>::try_from(numbers.as_slice())
                         .map_err(|_| "--at needs MM-DD-HH-MM")?,
                 );
+            }
+            "--song" => {
+                let mut parts = value()?.splitn(3, '|').map(str::to_string);
+                let title = parts.next().unwrap_or_default();
+                let artist = parts.next().unwrap_or_default();
+                let cover = match parts.next() {
+                    Some(file) => {
+                        let bytes = std::fs::read(file).map_err(|e| e.to_string())?;
+                        Some(Arc::new(frame_widgets::library::decode_picture(&bytes)?))
+                    }
+                    None => None,
+                };
+                song = Some((title, artist, cover));
             }
             "--weather" => {
                 let (code, degrees) = value()?
@@ -97,27 +114,47 @@ pub(crate) fn cmd_render_widget(args: &[String]) -> Result<(), String> {
         ids = library.entries.keys().cloned().collect();
     }
     let scale = scale.clamp(0.25, 4.0);
-    let entries = ids
+    // `id@x,y` or `id@x,y,size` on a desktop.
+    let spots: Vec<(&str, [f32; 3])> = ids
         .iter()
         .map(|id| {
-            let entry = library.entries.get(id);
+            let (id, spot) = id.split_once('@').unwrap_or((id, "0,0"));
+            let mut numbers = spot.split(',').map(|n| n.parse::<f32>().unwrap_or(0.0));
+            let mut next = |or: f32| numbers.next().unwrap_or(or);
+            (id, [next(0.0), next(0.0), next(1.0).clamp(0.1, 6.0)])
+        })
+        .collect();
+    let entries = spots
+        .iter()
+        .map(|(id, _)| {
+            let entry = library.entries.get(*id);
             entry.ok_or_else(|| format!("there is no widget `{id}`"))
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let sizes: Vec<(u32, u32)> = entries
+    let scales: Vec<f32> = spots
         .iter()
-        .map(|entry| {
-            let [w, h] = entry.widget.size;
-            ((w * scale).ceil() as u32, (h * scale).ceil() as u32)
-        })
+        .map(|(_, [_, _, size])| if desktop { *size } else { scale })
         .collect();
-    let (mut sheet, places) = sheet(&sizes, backdrop.as_deref())?;
+    let (mut sheet, places) = if desktop {
+        let path = backdrop.as_deref().ok_or("--desktop needs --on")?;
+        let places = spots.iter().map(|(_, [x, y, _])| (*x as u32, *y as u32));
+        (photo(path)?, places.collect())
+    } else {
+        let sizes: Vec<(u32, u32)> = entries
+            .iter()
+            .map(|entry| {
+                let [w, h] = entry.widget.size;
+                ((w * scale).ceil() as u32, (h * scale).ceil() as u32)
+            })
+            .collect();
+        sheet(&sizes, backdrop.as_deref())?
+    };
     let (width, height) = sheet.dimensions();
     let scene = backdrop
         .and_then(|_| Scene::shrunk(width, height, sheet.as_raw(), [0, 1, 2]))
         .map(Arc::new);
     let mut renderer = Renderer::new().map_err(|e| e.to_string())?;
-    for (entry, (x, y)) in entries.iter().zip(places) {
+    for ((entry, scale), (x, y)) in entries.iter().zip(scales).zip(places) {
         let behind = scene.as_ref().map(|scene| {
             let share = scene.width as f32 / width as f32;
             Backdrop {
@@ -132,6 +169,7 @@ pub(crate) fn cmd_render_widget(args: &[String]) -> Result<(), String> {
             backdrop: behind,
             at,
             weather,
+            song: song.clone(),
         };
         let picture = preview::draw(&mut renderer, entry, &instance, scale, &sitting)?;
         if bare && entries.len() == 1 {
@@ -143,6 +181,13 @@ pub(crate) fn cmd_render_widget(args: &[String]) -> Result<(), String> {
     sheet.save(&out).map_err(|e| e.to_string())?;
     println!("{} widget(s) drawn to {}", entries.len(), out.display());
     Ok(())
+}
+
+fn photo(path: &Path) -> Result<image::RgbaImage, String> {
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    let photo = frame_widgets::library::decode_picture(&bytes)?;
+    image::RgbaImage::from_raw(photo.width, photo.height, photo.rgba)
+        .ok_or_else(|| "the backdrop is damaged".to_string())
 }
 
 /// A picture for widgets of `sizes` in rows, `backdrop` or a plain mid grey that flatters nothing,
@@ -170,10 +215,7 @@ fn sheet(
     let (width, height) = (used, y + row_height + MARGIN);
     let sheet = match backdrop {
         Some(path) => {
-            let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-            let photo = frame_widgets::library::decode_picture(&bytes)?;
-            let photo = image::RgbaImage::from_raw(photo.width, photo.height, photo.rgba)
-                .ok_or("the backdrop is damaged")?;
+            let photo = photo(path)?;
             let scale =
                 (width as f32 / photo.width() as f32).max(height as f32 / photo.height() as f32);
             let (w, h) = (

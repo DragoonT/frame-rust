@@ -135,3 +135,5 @@ frame-tools render-widget <id>... --folder <widgets folder> --out preview.png --
 `--idle` shows it with nothing playing, no weather yet and no battery; `--language en`;
 `--set accent=#ff0000`; `--on photo.jpg` draws it on a picture, seen through its glass;
 `--at 07-14-18-30` (month, day, hour, minute) and `--weather 63,24` (WMO code, °C) show other moments.
+`frame-tools render-widget dial-wall@40,60 plain-song@1500,980,1.4 --desktop --on photo.jpg --out desk.png`
+puts them on a picture as on a desktop.

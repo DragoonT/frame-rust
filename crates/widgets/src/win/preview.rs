@@ -175,6 +175,8 @@ pub struct Sitting {
     pub at: Option<[u8; 4]>,
     /// Another weather than the usual one: a WMO code and degrees.
     pub weather: Option<(u32, f64)>,
+    /// Another song than the usual one: its title, artist and cover.
+    pub song: Option<(String, String, Option<Arc<Picture>>)>,
 }
 
 /// Draws `entry` at `scale`, with `settings` of `instance` and the sample readings.
@@ -223,6 +225,13 @@ pub fn draw(
         .use_folder(entry.folder.as_deref(), &entry.widget.fonts);
     if sitting.idle {
         quiet(&mut values);
+    }
+    if let Some((title, artist, cover)) = &sitting.song {
+        values.text("media.title", title.as_str());
+        values.text("media.artist", artist.as_str());
+        if cover.is_some() {
+            values.cover.clone_from(cover);
+        }
     }
     values.show_month(0);
     let target = match values.get("settings.date") {
