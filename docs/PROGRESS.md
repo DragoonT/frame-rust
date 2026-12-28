@@ -302,6 +302,11 @@
   - "Custom time…" takes any number of minutes from 1 to 1440, for all displays or for one. Checked in a browser with sample data.
   - Discover has "Random" for the Workshop: pages of the best rated wallpapers in a random order, none twice in one search. Checked against Steam.
 
+- **Seven more widget sets and glass** (2026-12-28):
+  - Frost, Aura, Trace, Forms, Tube, Papercut and Blueprint: 45 widgets, 119 in all.
+  - Paints: the wallpaper behind, blurred (`glass`), and `grain`; radial gradients with a centre; glow around letters; shadows of shapes. See `docs/widgets/FORMAT.md`.
+  - Five glass widgets: 13.5 MB private and 0.4% of a core over a wallpaper that stands still, 17.6 MB and 1.9% over a moving scene. Not tried: two monitors, and the glass while a widget is dragged.
+
 ## Next Up
 - **Pose of `3042809339`**: a click on the dancer should play a pose. `getAnimation()` of an animation layer is not there for scripts yet.
 - **`brightness` on image layers**: in test scenes Wallpaper Engine drew a textured layer the same with brightness 0, 0.5 and 1 (scene versions 1 and 5, HDR on and off). Only solid layers are changed so far (#197); check real wallpapers before changing images.

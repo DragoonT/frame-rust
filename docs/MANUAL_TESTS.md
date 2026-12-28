@@ -514,3 +514,10 @@ Needs two displays of the same aspect ratio.
 - [ ] A portable copy of the previous release updates itself, starts again, and has one `.frame-rust-backup-*` folder.
 - [ ] Playlists, "Custom time…": type 1 and press Enter; the wallpaper changes after a minute. The time is still there after a restart.
 - [ ] Discover, Workshop, "Random": other wallpapers each time it is chosen; scrolling loads more; filters still apply.
+
+## Glass widgets (Windows)
+
+- [ ] A widget of the set Frost shows what is behind it, blurred, and follows when it is dragged and when the wallpaper changes (video, scene, picture, and Windows' own).
+- [ ] White letters on it can be read on a very bright wallpaper, and dark ones (palette Milk) on a dark one.
+- [ ] In the Widgets tab the library and the desktop's picture show the glass too, also after another wallpaper is applied.
+- [ ] Two monitors with different wallpapers: glass shows the one it is on.

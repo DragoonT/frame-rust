@@ -47,6 +47,14 @@ A widget is a folder with a `widget.json` and, if it wants them, pictures and fo
 Colours are `"#RRGGBB"`, `"#RRGGBBAA"`, a binding (`"{settings.text}"`), a binding with an alpha
 suffix (`"{settings.text}80"`), a gradient `{ "from": "#…", "to": "#…", "angle": 90, "radial": false }`
 (0 runs left to right, 90 top to bottom) or `{ "stops": [[0, "#…"], [0.4, "#…"], [1, "#…"]], "angle": 90 }`.
+A radial one takes `"center": ["0.3", "0.2"]` (shares of the box; numbers, bindings or sums) and
+`"reach": 1.4` (1 ends at the box's edges). Two more paints:
+
+- `{ "glass": 26, "tint": "#ffffff2b", "saturation": 1.3, "letters": "{settings.text}" }`: the
+  wallpaper behind the widget, blurred by that many units, with a colour laid over it. `letters`
+  names the colour of what is written on it, and keeps the glass dark or bright enough for that. Any
+  shape can be glass, and so can text.
+- `{ "grain": 0.09 }`: fine specks, 0 to 1, to lie over smooth colours.
 
 ## Elements
 
@@ -55,13 +63,13 @@ suffix (`"{settings.text}80"`), a gradient `{ "from": "#…", "to": "#…", "ang
 | `rect` | `fill`, `stroke`, `stroke_width` (1), `radius` (0), `dash`, `shadow` (a soft one, a colour), `shadow_size` (12) |
 | `circle` | `fill`, `stroke`, `stroke_width` (1), `dash`: the circle inside the box |
 | `line` | `color`, `width` (1), `round`, `dash`: from (x, y) to (x+w, y+h) |
-| `path` | `d` (SVG path data from the box's corner), `view` `[w, h]` the data is drawn for (then scaled to the box), `fill`, `stroke`, `stroke_width` |
+| `path` | `d` (SVG path data from the box's corner), `view` `[w, h]` the data is drawn for (then scaled to the box), `fill`, `stroke`, `stroke_width`, `shadow` (a colour), `shadow_size` (12), `shadow_drop` (0). A second figure inside the first is a hole |
 | `symbol` | `name`, `color`, `width` (1.6, of a 24 wide drawing), `filled`. Names: `{weather.icon}`, `sun moon partly cloudy fog rain snow storm drop wind sunrise sunset heart bolt note cpu memory disk down up battery clock play pause next previous thermometer location` |
 | `ticks` | marks around a dial: `count`, `length`, `width` (1), `color`, `start` (0 is twelve o'clock), `sweep` (360), `skip` (leaves out every n-th), `value` + `max` (100) + `track` to light only some, as a gauge |
-| `text` | `text`, `size` (16), `weight` (thin light regular medium semibold bold black), `font`, `color`, `align` left/center/right, `valign` top/middle/bottom (middle), `spacing`, `uppercase`, `italic`, `fit` (shrinks to the box's width), `wrap`, `line_height` (share of size), `outline` (draws only the edges, this wide), `shadow` (a hard one, a colour), `plain` (without accents, for fonts that lack them). Long text ends in an ellipsis unless `fit` or `wrap` |
+| `text` | `text`, `size` (16), `weight` (thin light regular medium semibold bold black), `font`, `color`, `align` left/center/right, `valign` top/middle/bottom (middle), `spacing`, `uppercase`, `italic`, `fit` (shrinks to the box's width), `wrap`, `line_height` (share of size), `outline` (draws only the edges, this wide), `shadow` (a hard one, a colour), `glow` (light around the letters, a colour), `glow_size` (12), `plain` (without accents, for fonts that lack them). Long text ends in an ellipsis unless `fit` or `wrap` |
 | `matrix` | 5x7 dot letters: `text`, `color`, `off`, `align`; or a picture `@sun … @heart`, `@{weather.icon}` |
 | `image` | `source` (a file, or `{media.cover}`), `radius` (half the box makes it round), `fit` cover/contain, `duotone` `["#dark", "#light"]` |
-| `ring` | `value`, `max` (100), `thickness` (6), `color`, `track`, `start`, `sweep` (360), `dash` |
+| `ring` | `value`, `max` (100), `thickness` (6), `color`, `track`, `start`, `sweep` (360), `dash`, `flat` (ends cut straight) |
 | `bar` | `value`, `max` (100), `color`, `track`, `radius`, `vertical` |
 | `graph` | `source` (`cpu.usage`, no braces), `max` (the highest seen when absent), `floor` (the least that may be), `color`, `fill`, `width` (2), `style` line/bars, `points` (90) |
 | `spectrum` | `style` bars/blocks/wave/radial, `bars` (32), `gap` (3), `color`, `radius`, `mirror`, `segment` (lamp height, or line width of a wave), `off` (unlit lamps, or the fill under a wave), `inner` (radius the rays start at) |
@@ -84,7 +92,7 @@ value shows as `–`.
 
 | Source | Fields |
 |---|---|
-| time | `{time:HH:mm}`; patterns `HH H hh h mm ss tt dddd ddd dd d MMMM MMM MM M yyyy yy`, `'quoted'`. Numbers: `time.hour minute second day month year weekday` (0 is Monday) `hourAngle minuteAngle secondAngle dayProgress weekProgress monthProgress yearProgress moonPhase` (0 new, 0.5 full) `moonLight` (percent) |
+| time | `{time:HH:mm}`; patterns `HH H hh h mm ss tt dddd ddd dd d MMMM MMM MM M yyyy yy`, `'quoted'`. Numbers: `time.h1 h2 m1 m2 s1 s2 d1 d2 o1 o2` (one digit each of hour, minute, second, day and month) `time.hour minute second day month year weekday` (0 is Monday) `hourAngle minuteAngle secondAngle dayProgress weekProgress monthProgress yearProgress moonPhase` (0 new, 0.5 full) `moonLight` (percent) |
 | other days | `{time+1d:dddd}` tomorrow, `{time+-1d:d}` yesterday, `{week+0:d}` Monday of this week to `{week+6:d}` Sunday |
 | a city's time | a setting `{ "key": "city1", "type": "city", "label": "City", "default": "Tokyo" }` gives `{city1:HH:mm}`, `{city1.hourAngle}`, `{city1.hour}`; its name is `{settings.city1}` |
 | calendar | `calendar.month year current`: the month the buttons turned to |
@@ -96,12 +104,13 @@ value shows as `–`.
 | system | `system.uptime` (seconds), `user`, `computer` |
 | media | `media.present playing title artist album position duration progress`, `{media.cover}` |
 | audio | `audio.left right level`: loudness, 0 to 100, falling like a needle |
-| weather | `weather.ready city temperature feels high low humidity wind uv condition icon sunrise sunset sun` (0 at sunrise, 100 at sunset) `daylight`; `weather.day0` (today) to `weather.day5`: `.icon .high .low .condition`. Needs a `text` setting `city`; may have a `choice` setting `units` (`metric`, `imperial`) |
+| weather | `weather.ready city temperature feels high low humidity wind uv condition icon sunrise sunset sun` (0 at sunrise, 100 at sunset) `daylight`; `weather.celsius highCelsius lowCelsius` whatever unit is shown, for scales and colours; `weather.day0` (today) to `weather.day5`: `.icon .high .low .highCelsius .lowCelsius .condition`. Needs a `text` setting `city`; may have a `choice` setting `units` (`metric`, `imperial`) |
 | word | words in the app's language: `processor memory graphics disk free used network download upload battery charging noBattery uptime nothingPlaying playing paused days hours minutes today week month year day until newYear feels humidity wind sunrise sunset moon total waiting clear partly cloudy fog drizzle rain snow storm` |
 | settings | `{settings.<key>}` |
 
 Only the sources a shown widget names are read, and it is drawn again only when something it shows
-changes. Seconds cost a drawing a second; sound costs thirty.
+changes. Seconds cost a drawing a second; sound costs thirty. Glass costs a few drawings each time
+the wallpaper has moved, looked at every 2 to 12 seconds.
 
 ## Settings
 
@@ -124,4 +133,5 @@ frame-tools render-widget <id>... --folder <widgets folder> --out preview.png --
 ```
 
 `--idle` shows it with nothing playing, no weather yet and no battery; `--language en`;
-`--set accent=#ff0000`; `--on photo.jpg` draws it on a picture.
+`--set accent=#ff0000`; `--on photo.jpg` draws it on a picture, seen through its glass;
+`--at 07-14-18-30` (month, day, hour, minute) and `--weather 63,24` (WMO code, °C) show other moments.

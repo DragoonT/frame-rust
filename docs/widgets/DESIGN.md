@@ -85,6 +85,15 @@ the user types (Open-Meteo, attribution shown).
 3. Visual editor, community gallery.
 4. Particle and shader elements, scripts, Rainmeter import if wanted.
 
+## Glass
+
+The layered windows are drawn in software, so the compositor's own blur is out of reach. Instead
+`win/scenery.rs` takes a picture of the wallpaper's window (`PrintWindow`, shrunk to 256 pixels) on
+a thread of its own, every 2 seconds while it changes and down to every 12 while it does not, and
+`backdrop.rs` blurs it when a widget is drawn. A new picture is reached in steps, so that glass over
+a moving wallpaper does not jump. Without a wallpaper of ours Windows' own file is read once. The
+app's previews take the picture the same way.
+
 ## Drawing a set
 
 The first 26 widgets shared one recipe (dark rounded card, one accent, spaced capitals) and were

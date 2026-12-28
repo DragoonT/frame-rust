@@ -1605,10 +1605,19 @@ impl Drop for Single {
     }
 }
 
-fn single() -> Option<Single> {
+fn single(paths: &Paths) -> Option<Single> {
+    // One for each list of widgets: a trial with another folder is not kept out.
+    let mut of = DefaultHasher::new();
+    paths
+        .config
+        .to_string_lossy()
+        .to_lowercase()
+        .replace('/', "\\")
+        .hash(&mut of);
+    let name = wide(&format!("Local\\frame-rust-widgets-{:x}", of.finish()));
     // SAFETY: creating a named mutex; the last error says whether it was there already.
     unsafe {
-        let handle = CreateMutexW(None, false, w!("Local\\frame-rust-widgets")).ok()?;
+        let handle = CreateMutexW(None, false, PCWSTR(name.as_ptr())).ok()?;
         let guard = Single(handle);
         (GetLastError() != ERROR_ALREADY_EXISTS).then_some(guard)
     }
@@ -1619,7 +1628,7 @@ fn single() -> Option<Single> {
 /// # Errors
 /// When the windows or Direct2D cannot be made.
 pub fn run(options: Options) -> Result<(), String> {
-    let Some(_single) = single() else {
+    let Some(_single) = single(&options.paths) else {
         tracing::info!("widgets are already shown by another process");
         return Ok(());
     };
