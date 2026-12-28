@@ -543,6 +543,12 @@ fn start_download(running: &mut BTreeMap<String, bool>, id: &str, apply: bool) -
     true
 }
 
+enum PendingUpdate {
+    Msi(PathBuf),
+    #[cfg(windows)]
+    Portable(crate::updater::portable::Prepared),
+}
+
 /// Top-level `frame-ui` desktop manager controller.
 pub struct UiApp {
     config: UiAppConfig,
@@ -597,10 +603,10 @@ pub struct UiApp {
     update_rx: Receiver<UpdateCheckResult>,
     update_progress_tx: Sender<UpdateDownloadProgress>,
     update_progress_rx: Receiver<UpdateDownloadProgress>,
-    install_update_tx: Sender<Result<PathBuf, String>>,
-    install_update_rx: Receiver<Result<PathBuf, String>>,
+    install_update_tx: Sender<Result<PendingUpdate, String>>,
+    install_update_rx: Receiver<Result<PendingUpdate, String>>,
     update_download_in_flight: bool,
-    pending_update_msi: Option<PathBuf>,
+    pending_update: Option<PendingUpdate>,
     latest_update: Option<UpdateCheckResult>,
     upkeep: upkeep::Upkeep,
     we_installed: bool,
@@ -815,7 +821,7 @@ impl UiApp {
             install_update_tx,
             install_update_rx,
             update_download_in_flight: false,
-            pending_update_msi: None,
+            pending_update: None,
             latest_update: None,
             upkeep: upkeep::Upkeep::new(check_updates_online),
             we_installed,
@@ -1256,12 +1262,9 @@ impl UiApp {
             while let Ok(dl_res) = self.install_update_rx.try_recv() {
                 self.update_download_in_flight = false;
                 match dl_res {
-                    Ok(msi_path) => {
-                        tracing::info!(
-                            msi = %msi_path.display(),
-                            "update installer verified; shutting down frame-rust for clean upgrade"
-                        );
-                        self.pending_update_msi = Some(msi_path);
+                    Ok(update) => {
+                        tracing::info!("update verified; shutting down frame-rust for upgrade");
+                        self.pending_update = Some(update);
                         self.running = false;
                         break;
                     }
@@ -1520,10 +1523,14 @@ impl UiApp {
         self.delete_doomed();
         self.single_instance = None;
 
-        // If shutting down for an auto-update, spawn the detached MSI upgrade helper AFTER all
-        // workers, UI handles, and mutexes are released so `msiexec` overwrites cleanly and
-        // automatically relaunches the upgraded `frame-rust.exe`.
-        if let Some(msi_path) = self.pending_update_msi.take() {
+        // Apply a staged ZIP or launch the MSI helper only after workers, UI handles
+        // and the instance mutex have been released.
+        if let Some(update) = self.pending_update.take() {
+            let msi_path = match update {
+                PendingUpdate::Msi(path) => path,
+                #[cfg(windows)]
+                PendingUpdate::Portable(package) => return package.install(&self.config),
+            };
             let current_exe = std::env::current_exe().ok();
             if let Err(err) =
                 launch_detached_msi_upgrade(&msi_path, std::process::id(), current_exe.as_deref())
@@ -3874,6 +3881,36 @@ impl UiApp {
                 msi_name,
                 release_url,
             } => {
+                #[cfg(windows)]
+                if is_portable_install()
+                    && self
+                        .latest_update
+                        .as_ref()
+                        .is_some_and(|u| u.update_available && u.portable.is_some())
+                {
+                    if self.update_download_in_flight {
+                        return;
+                    }
+                    self.update_download_in_flight = true;
+                    let tx = self.install_update_tx.clone();
+                    let ptx = self.update_progress_tx.clone();
+                    std::thread::spawn(move || {
+                        let result = crate::updater::portable::download(|p| {
+                            let _ = ptx.send(p);
+                        });
+                        if let Err(err) = &result {
+                            let _ = ptx.send(UpdateDownloadProgress {
+                                stage: "error".into(),
+                                percent: 0,
+                                downloaded_bytes: 0,
+                                total_bytes: 0,
+                                message: err.clone(),
+                            });
+                        }
+                        let _ = tx.send(result.map(PendingUpdate::Portable));
+                    });
+                    return;
+                }
                 if is_portable_install() {
                     if let Some(url) = release_url {
                         let _ = open_external_uri(&url);
@@ -3913,7 +3950,7 @@ impl UiApp {
                                 let _ = ptx.send(prog);
                             },
                         );
-                        let _ = tx.send(res);
+                        let _ = tx.send(res.map(PendingUpdate::Msi));
                     });
                 } else if let Some(url) = release_url {
                     let _ = open_external_uri(&url);

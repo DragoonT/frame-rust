@@ -1535,7 +1535,16 @@
     return ul;
   }
 
+  function updatePackage(upd) {
+    if (state.isPortableInstall) return upd.portable || null;
+    return upd.msiUrl ? { name: upd.msiName, size: upd.msiSizeBytes } : null;
+  }
+
   function updateStageText(prog) {
+    if (state.isPortableInstall && prog) {
+      if (prog.stage === "downloading") return t("update.downloading", "Downloading…");
+      if (prog.stage === "verifying") return t("ob.checking", "Checking…") + " SHA-256";
+    }
     switch (prog && prog.stage) {
       case "connecting":
         return t("update.stage.connecting", "Connecting to GitHub Releases…");
@@ -1577,7 +1586,9 @@
         ? t("update.downloadingPct", "Downloading {pct}%", { pct: prog.percent })
         : t("update.updating", "Updating…");
     } else if (isDone) {
-      headerLabel.textContent = t("update.installerReady", "Installer Ready");
+      headerLabel.textContent = state.isPortableInstall
+        ? t("update.updating", "Updating…")
+        : t("update.installerReady", "Installer Ready");
     } else {
       headerLabel.textContent = t("update.updateVersion", "Update {version}", { version: latestVer });
     }
@@ -1588,9 +1599,10 @@
     document.getElementById("upd-cur-ver").textContent = `v${state.appVersion}`;
     document.getElementById("upd-new-ver").textContent = latestVer;
     const sizeEl = document.getElementById("upd-size-pill");
-    if (upd.msiSizeBytes && upd.msiSizeBytes > 0) {
+    const pkg = updatePackage(upd);
+    if (pkg && pkg.size > 0) {
       sizeEl.hidden = false;
-      sizeEl.textContent = formatBytes(upd.msiSizeBytes);
+      sizeEl.textContent = formatBytes(pkg.size);
     } else {
       sizeEl.hidden = true;
     }
@@ -1634,20 +1646,22 @@
           ? t("update.downloaded", "{size} downloaded", { size: downloadedSize })
           : t("update.connecting", "Connecting…"));
       document.getElementById("upd-progress-bytes").textContent = bytesText;
-      document.getElementById("upd-progress-hint").textContent = isDone
-        ? t("update.setupLaunched", "Setup Wizard launched")
-        : (upd.msiName || t("update.verifiedMsi", "Verified MSI installer"));
+      document.getElementById("upd-progress-hint").textContent = state.isPortableInstall
+        ? (pkg?.name || "Portable ZIP")
+        : isDone
+          ? t("update.setupLaunched", "Setup Wizard launched")
+          : (upd.msiName || t("update.verifiedMsi", "Verified MSI installer"));
 
       installBtn.disabled = true;
       installBtn.textContent = isDone
-        ? t("update.installerLaunched", "Installer Launched")
+        ? (state.isPortableInstall ? t("update.updating", "Updating…") : t("update.installerLaunched", "Installer Launched"))
         : t("update.downloadingPctEllipsis", "Downloading {pct}%…", { pct });
       dismissBtn.textContent = isDone ? t("update.close", "Close") : t("update.hide", "Hide");
     } else {
       errBox.hidden = true;
       progCard.hidden = true;
       installBtn.disabled = false;
-      installBtn.textContent = (upd.msiUrl && !state.isPortableInstall)
+      installBtn.textContent = pkg
         ? t("update.downloadInstall", "Download & Install")
         : t("update.openDownloadPage", "Open Download Page");
       dismissBtn.textContent = t("update.later", "Later");
@@ -5004,7 +5018,8 @@
     });
     document.getElementById("btn-update-install").addEventListener("click", () => {
       if (!state.updateInfo) return;
-      if (state.isPortableInstall || !state.updateInfo.msiUrl) {
+      const pkg = updatePackage(state.updateInfo);
+      if (!pkg) {
         if (state.updateInfo.releaseUrl) {
           post({ cmd: "openExternalUrl", url: state.updateInfo.releaseUrl });
         }
@@ -5016,14 +5031,14 @@
         stage: "connecting",
         percent: 0,
         downloadedBytes: 0,
-        totalBytes: state.updateInfo.msiSizeBytes || 0,
+        totalBytes: pkg.size || 0,
         message: t("update.stage.connecting", "Connecting to GitHub Releases…"),
       };
       renderUpdateBanner();
       post({
         cmd: "installUpdate",
-        msi_url: state.updateInfo.msiUrl || null,
-        msi_name: state.updateInfo.msiName || null,
+        msi_url: state.isPortableInstall ? null : state.updateInfo.msiUrl,
+        msi_name: state.isPortableInstall ? null : state.updateInfo.msiName || null,
         release_url: state.updateInfo.releaseUrl || null,
       });
     });
