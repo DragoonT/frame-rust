@@ -27,9 +27,11 @@ use windows::core::{PCWSTR, w};
 use super::placement::{self, Area};
 use super::preview::pictures;
 use super::render::{Pictures, Renderer, ViewState};
+use super::scenery::Scenery;
 use super::sources::{Sources, names, set_cities};
 use super::surface::Surface;
 use super::weather;
+use crate::backdrop::Backdrop;
 use crate::bind;
 use crate::config::{self, Config, Hover, Instance, MAX_SCALE, MIN_SCALE, Paths, Place, Places};
 use crate::format::{Action, Kind};
@@ -101,6 +103,8 @@ struct Widget {
     entry: Entry,
     pictures: Pictures,
     paths: BTreeSet<String>,
+    /// Whether the wallpaper shows through some of it.
+    glass: bool,
     window: HWND,
     surface: Option<Surface>,
     drawn: Option<u64>,
@@ -167,6 +171,7 @@ struct Host {
     sources: Sources,
     values: Values,
     widgets: Vec<Widget>,
+    scenery: Scenery,
     seen: Stamp,
     /// When to make the windows again, after Explorer restarted.
     rebuild: Option<Instant>,
@@ -518,6 +523,7 @@ impl Host {
                     widget.instance = instance;
                     widget.pictures = pictures(&entry);
                     widget.paths = bind::paths(&entry.widget);
+                    widget.glass = entry.widget.elements.iter().any(bind::has_glass);
                     widget.entry = entry;
                     widget.drawn = None;
                     widget.still = None;
@@ -588,6 +594,7 @@ impl Host {
         Some(Widget {
             pictures: pictures(&entry),
             paths: bind::paths(&entry.widget),
+            glass: entry.widget.elements.iter().any(bind::has_glass),
             instance,
             entry,
             window,
@@ -730,6 +737,9 @@ impl Host {
             .apply_settings(&widget.entry.widget, &mut values);
         set_cities(&widget.entry.widget, &mut values);
         values.show_month(widget.state.month_offset);
+        if widget.glass {
+            values.backdrop = self.behind(widget);
+        }
         if widget.paths.iter().any(|p| p.starts_with("countdown.")) {
             let target = match values.get("settings.date") {
                 Some(crate::value::Value::Text(text)) => text,
@@ -751,6 +761,35 @@ impl Host {
     }
 
     /// Draws the windows whose picture would change.
+    /// The wallpaper where the widget is.
+    fn behind(&self, widget: &Widget) -> Option<Backdrop> {
+        let screens = monitors();
+        let here = window_area(widget.window);
+        let screen = monitor_of(&screens, here)?;
+        let scene = self.scenery.of(&screen.name)?;
+        let share = scene.width as f32 / screen.bounds.width().max(1) as f32;
+        Some(Backdrop {
+            scene: std::sync::Arc::clone(scene),
+            at: [
+                (here.left - screen.bounds.left) as f32 * share,
+                (here.top - screen.bounds.top) as f32 * share,
+            ],
+            scale: widget.scale * share,
+        })
+    }
+
+    /// Keeps the pictures behind glass up to date; `true` when one changed.
+    fn follow_wallpaper(&mut self) -> bool {
+        if !self.widgets.iter().any(|w| w.glass && !w.covered) {
+            return false;
+        }
+        let screens: Vec<_> = monitors()
+            .into_iter()
+            .map(|m| (m.name, m.bounds.width() as u32, m.bounds.height() as u32))
+            .collect();
+        self.scenery.follow(&screens)
+    }
+
     fn draw_due(&mut self) {
         self.draw(|_| true);
     }
@@ -762,6 +801,10 @@ impl Host {
                 continue;
             }
             let values = self.values_for(&self.widgets[i]);
+            // Shown with its glass clear at once, not grey for a moment first.
+            if self.widgets[i].glass && values.backdrop.is_none() && !self.scenery.gave_up() {
+                continue;
+            }
             let signature = signature(&self.widgets[i], &values);
             if self.widgets[i].drawn == Some(signature) {
                 continue;
@@ -970,6 +1013,9 @@ impl Host {
         let hidden = self.widgets.iter().all(|w| w.covered);
         if !hidden {
             let changed = self.sources.read(&mut self.values);
+            if self.follow_wallpaper() && !changed.readings {
+                self.draw(|widget| widget.glass);
+            }
             if changed.readings {
                 self.draw_due();
             } else if changed.sound {
@@ -1223,6 +1269,18 @@ fn signature_of(widget: &Widget, values: &Values, part: std::ops::Range<usize>) 
                 bind::holds("{media.playing}", values).hash(&mut hash);
             }
             _ => {}
+        }
+        if let Some(behind) = values
+            .backdrop
+            .as_ref()
+            .filter(|_| bind::has_glass(element))
+        {
+            behind.scene.id.hash(&mut hash);
+            // Half a pixel of the small picture is several on the screen, blurred.
+            behind
+                .at
+                .map(|at| (at * 2.0).round() as i32)
+                .hash(&mut hash);
         }
         // To half a degree and half a pixel: a minute hand creeps too slowly to follow closer.
         if let Some(rotate) = &element.rotate {
@@ -1604,6 +1662,7 @@ pub fn run(options: Options) -> Result<(), String> {
         sources: Sources::default(),
         values: Values::default(),
         widgets: Vec::new(),
+        scenery: Scenery::default(),
         seen: [None; 3],
         rebuild: None,
         checked: Instant::now(),

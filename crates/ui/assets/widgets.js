@@ -57,9 +57,20 @@
   };
   const lang = () => document.documentElement.lang || "en";
   // The address changes with what is drawn, so that nothing else is fetched again.
-  const shot = (w, scale) => `widget/${encodeURIComponent(w.id)}?s=${scale.toFixed(2)}&v=${S.seen}${lang()}`;
+  const shot = (w, scale) => `widget/${encodeURIComponent(w.id)}?s=${scale.toFixed(2)}&v=${S.seen}${lang()}${through(w)}`;
   const shotOf = (i, scale) =>
-    `widget-instance/${encodeURIComponent(i.id)}?s=${scale.toFixed(2)}&v=${hash(i.widget + JSON.stringify(i.settings))}${S.seen}${lang()}`;
+    `widget-instance/${encodeURIComponent(i.id)}?s=${scale.toFixed(2)}&v=${hash(i.widget + JSON.stringify(i.settings))}${S.seen}${lang()}${through(widgetOf(i), i)}`;
+  // Where on the screen a widget with glass is, as shares of its size, for what is seen through it.
+  // In the library each has a spot of its own.
+  function through(w, i) {
+    const s = screenNow();
+    if (!w || !w.glass || !s) return "";
+    const spot = parseInt(hash(w.id), 36);
+    const p = i ? placeOf(i, s) : { x: s.width * (0.08 + (spot % 50) / 100), y: s.height * (0.08 + ((spot >> 6) % 45) / 100) };
+    const [left, top] = i ? [s.left, s.top] : [0, 0];
+    const at = [(left + p.x) / s.width, (top + p.y) / s.height, (i ? i.scale : 1) / s.width].map((v) => v.toFixed(6));
+    return `&m=${encodeURIComponent(s.name)}&at=${at}&d=${S.desk || 0}`;
+  }
   const dpr = () => Math.min(2, window.devicePixelRatio || 1);
 
   // Changes are shown at once and sent when the hand rests.
@@ -102,6 +113,8 @@
       img.onload = () => {
         if (S.pictured !== screen.name) return;
         el("view-widgets").style.setProperty("--desk", `url("${src}")`);
+        S.desk = Date.now().toString(36);
+        refreshGlass();
         readColours(img);
       };
       img.onerror = () => { if (next) show(next); };
@@ -111,6 +124,15 @@
     const preview = window.__frameDeskPicture && window.__frameDeskPicture(screen.name);
     show(`widget-desk?m=${encodeURIComponent(screen.name)}&v=${Date.now().toString(36)}`, preview);
   }
+  // What shows the wallpaper through itself is drawn again with another one.
+  function refreshGlass() {
+    for (const img of el("view-widgets").querySelectorAll("img[data-glass]")) {
+      const w = S.library.find((o) => o.id === img.dataset.glass);
+      if (w) showPicture(img, shot(w, Number(img.dataset.scale)));
+    }
+    renderStage();
+  }
+  const glassy = (w, scale) => (w.glass ? { "data-glass": w.id, "data-scale": scale } : {});
   let pictureTimers = [];
   // A new wallpaper needs a moment until it is there; a heavy scene needs a longer one.
   window.__frameWidgetsWallpaper = () => {
@@ -142,7 +164,13 @@
     item.style.width = `${w.size[0] * i.scale * S.px}px`;
     item.style.height = `${w.size[1] * i.scale * S.px}px`;
     item.firstChild.style.opacity = i.opacity;
+    if (w.glass) {
+      clearTimeout(glassTimers.get(i.id));
+      glassTimers.set(i.id, setTimeout(() => { if (item.isConnected) showPicture(item.firstChild, shotOf(i, stageScale(i))); }, 90));
+    }
   }
+  const glassTimers = new Map();
+  const stageScale = (i) => Math.ceil(Math.min(2, Math.max(0.3, i.scale * S.px * dpr() * 1.15)) * 5) / 5;
 
   // A new picture takes the old one's place only once it is there.
   function showPicture(img, src) {
@@ -175,8 +203,8 @@
       item.classList.toggle("is-selected", i.id === S.sel);
       item.classList.toggle("is-off", !i.enabled);
       item.classList.toggle("is-locked", i.locked);
-      const scale = Math.min(2, Math.max(0.3, i.scale * S.px * dpr() * 1.15));
-      showPicture(item.firstChild, shotOf(i, Math.ceil(scale * 5) / 5));
+      // One with glass follows once it has its place.
+      if (!w.glass || !item.firstChild.src) showPicture(item.firstChild, shotOf(i, stageScale(i)));
     }
     for (const gone of old.values()) gone.remove();
     el("wd-empty").hidden = S.instances.length > 0;
@@ -529,11 +557,15 @@
       if (again) { flush(); renderPanel(); }
     };
     const others = S.library.filter((o) => kindOf(o) === kindOf(w));
+    const thumb = (o) => {
+      const scale = Math.min(1, 150 / o.size[0], 96 / o.size[1]) * dpr();
+      return node("img", { src: shot(o, scale), alt: "", loading: "lazy", draggable: "false", ...glassy(o, scale) });
+    };
     const strip = node("div", { class: "wd-strip" }, ...others.map((o) =>
       node("button", {
         class: `wd-look${o.id === w.id ? " is-now" : ""}`, title: nameOf(o), "aria-label": nameOf(o),
         onclick: () => { if (o.id !== i.widget) { flush(); post({ cmd: "widgetSwap", id: i.id, widget: o.id }); } },
-      }, node("img", { src: shot(o, Math.min(1, 150 / o.size[0], 96 / o.size[1]) * dpr()), alt: "", loading: "lazy", draggable: "false" }))));
+      }, thumb(o))));
     requestAnimationFrame(() => {
       const now = strip.querySelector(".is-now");
       if (now) strip.scrollLeft = now.offsetLeft - strip.clientWidth / 2 + now.offsetWidth / 2;
@@ -709,7 +741,7 @@
     const z = Math.min(0.66, 400 / w.size[0], 300 / w.size[1]);
     const tag = node("span", { class: "wd-tag" }, node("b", { text: nameOf(w) }), node("em", { text: t("widgets.add", "Add") }));
     const made = node("button", { class: "wd-piece", "aria-label": `${t("widgets.add", "Add")}: ${nameOf(w)}`, title: aboutOf(w), onclick: () => add([w.id], tag.lastChild) },
-      node("img", { src: shot(w, z * dpr()), alt: "", loading: "lazy", draggable: "false", width: Math.round(w.size[0] * z), height: Math.round(w.size[1] * z) }), tag);
+      node("img", { src: shot(w, z * dpr()), alt: "", loading: "lazy", draggable: "false", ...glassy(w, z * dpr()), width: Math.round(w.size[0] * z), height: Math.round(w.size[1] * z) }), tag);
     return made;
   }
 

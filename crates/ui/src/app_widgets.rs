@@ -317,6 +317,7 @@ impl UiApp {
                         "category": w.category,
                         "set": w.set,
                         "onWallpaper": w.on_wallpaper,
+                        "glass": w.elements.iter().any(frame_widgets::bind::has_glass),
                         "size": w.size,
                         "user": entry.folder.is_some(),
                         "settings": w.settings,

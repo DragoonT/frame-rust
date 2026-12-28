@@ -7,6 +7,7 @@ pub mod http;
 pub mod placement;
 pub mod preview;
 pub mod render;
+pub mod scenery;
 pub mod sources;
 pub mod surface;
 pub mod text;

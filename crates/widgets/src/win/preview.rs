@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use super::render::{Pictures, Renderer, ViewState};
 use super::surface::Surface;
+use crate::backdrop::Backdrop;
 use crate::config::Instance;
 use crate::library::{self, Entry};
 use crate::value::{Clock, HISTORY, Picture, Values};
@@ -161,7 +162,8 @@ pub fn pictures(entry: &Entry) -> Pictures {
         .collect()
 }
 
-/// Draws `entry` at `scale`, with `settings` of `instance` and the sample readings.
+/// Draws `entry` at `scale`, with `settings` of `instance` and the sample readings, in front of
+/// `backdrop` when it has glass.
 ///
 /// # Errors
 /// When Direct2D cannot draw it.
@@ -172,6 +174,7 @@ pub fn draw(
     scale: f32,
     idle: bool,
     language: &str,
+    backdrop: Option<Backdrop>,
 ) -> Result<image::RgbaImage, String> {
     let [width, height] = entry.widget.size;
     let surface = Surface::new(
@@ -180,6 +183,7 @@ pub fn draw(
     )
     .map_err(|e| e.to_string())?;
     let mut values = sample_values();
+    values.backdrop = backdrop;
     values.language = language.to_string();
     instance.apply_settings(&entry.widget, &mut values);
     super::sources::set_cities(&entry.widget, &mut values);

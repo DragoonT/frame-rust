@@ -274,6 +274,8 @@ pub struct Values {
     pub language: String,
     /// Cover of the song that plays.
     pub cover: Option<Arc<Picture>>,
+    /// The wallpaper behind the widget, for its glass.
+    pub backdrop: Option<crate::backdrop::Backdrop>,
 }
 
 impl Values {

@@ -1,5 +1,6 @@
 //! Draws a widget with Direct2D and DirectWrite, in software: no GPU device is created.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -18,6 +19,7 @@ use windows_numerics::{Matrix3x2, Vector2};
 use super::glyphs;
 use super::surface::Surface;
 use super::text::{Style, Typesetter, without_marks};
+use crate::backdrop::Look;
 use crate::bind;
 use crate::format::{
     Align, Element, Fit, GraphStyle, Icon, Kind, Mark, Paint, SpectrumStyle, Weight, Widget,
@@ -45,6 +47,10 @@ pub struct Renderer {
     bitmaps: HashMap<usize, (Arc<Picture>, ID2D1Bitmap)>,
     /// Covers in two colours, by the cover and the colours.
     duotones: HashMap<(usize, String), Arc<Picture>>,
+    /// The wallpaper behind glass, by the scene and the look.
+    glass: RefCell<HashMap<(u64, String), ID2D1Bitmap>>,
+    /// Specks by their strength.
+    grain: RefCell<HashMap<u32, ID2D1Bitmap>>,
 }
 
 fn point(x: f32, y: f32) -> Vector2 {
@@ -69,6 +75,22 @@ fn rounded(area: D2D_RECT_F, radius: f32) -> D2D1_ROUNDED_RECT {
         rect: area,
         radiusX: radius,
         radiusY: radius,
+    }
+}
+
+/// The matrix that takes back what `m` does; nothing when it cannot be.
+fn undone(m: &Matrix3x2) -> Matrix3x2 {
+    let size = m.m11 * m.m22 - m.m12 * m.m21;
+    if size.abs() < 1e-6 {
+        return Matrix3x2::identity();
+    }
+    Matrix3x2 {
+        m11: m.m22 / size,
+        m12: -m.m12 / size,
+        m21: -m.m21 / size,
+        m22: m.m11 / size,
+        m31: (m.m21 * m.m32 - m.m22 * m.m31) / size,
+        m32: (m.m12 * m.m31 - m.m11 * m.m32) / size,
     }
 }
 
@@ -120,6 +142,8 @@ impl Renderer {
                 target,
                 bitmaps: HashMap::new(),
                 duotones: HashMap::new(),
+                glass: RefCell::default(),
+                grain: RefCell::default(),
             })
         }
     }
@@ -194,6 +218,8 @@ impl Renderer {
             let ended = self.target.EndDraw(None, None);
             if ended.is_err() {
                 self.bitmaps.clear();
+                self.glass.borrow_mut().clear();
+                self.grain.borrow_mut().clear();
             }
             ended
         }
@@ -245,22 +271,32 @@ impl Renderer {
         opacity: f32,
     ) -> Result<ID2D1Brush> {
         let ends;
-        let (stops, angle, radial): (&[(f32, String)], f32, bool) = match paint {
+        let (stops, angle, radial, center, reach): (&[(f32, String)], _, _, _, _) = match paint {
             Paint::Solid(color) => return self.solid(self.color(color, values, opacity)),
+            Paint::Glass {
+                glass,
+                tint,
+                saturation,
+            } => return self.glass(*glass, tint.as_deref(), *saturation, values, opacity),
+            Paint::Grain { grain } => return self.grain(*grain * opacity),
             Paint::Gradient {
                 from,
                 to,
                 angle,
                 radial,
+                center,
+                reach,
             } => {
                 ends = [(0.0, from.clone()), (1.0, to.clone())];
-                (&ends, *angle, *radial)
+                (&ends, *angle, *radial, center, *reach)
             }
             Paint::Stops {
                 stops,
                 angle,
                 radial,
-            } => (stops, *angle, *radial),
+                center,
+                reach,
+            } => (stops, *angle, *radial, center, *reach),
         };
         let stops: Vec<D2D1_GRADIENT_STOP> = stops
             .iter()
@@ -273,7 +309,12 @@ impl Renderer {
             return self.solid(D2D1_COLOR_F::default());
         }
         let (w, h) = (area.right - area.left, area.bottom - area.top);
-        let (cx, cy) = (area.left + w / 2.0, area.top + h / 2.0);
+        let share = |i: usize| {
+            center
+                .as_ref()
+                .map_or(0.5, |at| bind::value(&at[i], values) as f32)
+        };
+        let (cx, cy) = (area.left + w * share(0), area.top + h * share(1));
         // SAFETY: creating a gradient on the render target from the stops above.
         unsafe {
             let collection = self.target.CreateGradientStopCollection(
@@ -284,8 +325,8 @@ impl Renderer {
             if radial {
                 let properties = D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES {
                     center: point(cx, cy),
-                    radiusX: (w / 2.0).max(0.1),
-                    radiusY: (h / 2.0).max(0.1),
+                    radiusX: (w / 2.0 * reach).max(0.1),
+                    radiusY: (h / 2.0 * reach).max(0.1),
                     ..Default::default()
                 };
                 return self
@@ -305,6 +346,150 @@ impl Renderer {
                 .CreateLinearGradientBrush(&properties, None, &collection)?
                 .cast()
         }
+    }
+
+    /// The wallpaper behind the widget, blurred by `blur` design units. Stays in its place when the
+    /// element is turned or moved.
+    fn glass(
+        &self,
+        blur: f32,
+        tint: Option<&str>,
+        saturation: f32,
+        values: &Values,
+        opacity: f32,
+    ) -> Result<ID2D1Brush> {
+        let tint = tint.map_or([0.0; 4], |tint| bind::color(tint, values));
+        let Some(behind) = &values.backdrop else {
+            // Frost in front of nothing known.
+            let mix = |v: f32, over: f32| v + (over - v) * tint[3];
+            return self.solid(D2D1_COLOR_F {
+                r: mix(0.42, tint[0]),
+                g: mix(0.46, tint[1]),
+                b: mix(0.52, tint[2]),
+                a: 0.9 * opacity.clamp(0.0, 1.0),
+            });
+        };
+        let look = Look {
+            blur: (blur * behind.scale).max(1.5),
+            saturation,
+            tint,
+        };
+        let scene = &behind.scene;
+        let key = (scene.id, format!("{look:?}"));
+        let known = self.glass.borrow().get(&key).cloned();
+        let bitmap = match known {
+            Some(bitmap) => bitmap,
+            None => {
+                let bitmap = self.opaque(scene.width, scene.height, &scene.behind(look))?;
+                let mut kept = self.glass.borrow_mut();
+                // Those of earlier scenes are not asked for again.
+                if kept.len() >= 24 {
+                    kept.clear();
+                }
+                kept.insert(key, bitmap.clone());
+                bitmap
+            }
+        };
+        let size = 1.0 / behind.scale.max(1e-4);
+        let place = Matrix3x2::scale(size, size)
+            * Matrix3x2::translation(-behind.at[0] * size, -behind.at[1] * size);
+        let mut turned = Matrix3x2::identity();
+        // SAFETY: reading the state of the bound target, and making a brush of a bitmap of it.
+        unsafe {
+            self.target.GetTransform(&mut turned);
+            let brush = self.target.CreateBitmapBrush(&bitmap, None, None)?;
+            brush.SetTransform(&(place * undone(&turned)));
+            brush.SetInterpolationMode(D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+            brush.SetOpacity(opacity.clamp(0.0, 1.0));
+            brush.cast()
+        }
+    }
+
+    /// Specks of light and dark, one pixel each, up to `strength`.
+    fn grain(&self, strength: f32) -> Result<ID2D1Brush> {
+        const TILE: u32 = 128;
+        let strength = (strength.clamp(0.0, 1.0) * 255.0) as u32;
+        let known = self.grain.borrow().get(&strength).cloned();
+        let bitmap = match known {
+            Some(bitmap) => bitmap,
+            None => {
+                let mut state = 0x9e37_79b9u32;
+                let mut pixels = Vec::with_capacity((TILE * TILE * 4) as usize);
+                for _ in 0..TILE * TILE {
+                    // xorshift: the same specks every time.
+                    state ^= state << 13;
+                    state ^= state >> 17;
+                    state ^= state << 5;
+                    let alpha = ((state >> 8) % (strength + 1)) as u8;
+                    let light = if state & 1 == 0 { alpha } else { 0 };
+                    pixels.extend_from_slice(&[light, light, light, alpha]);
+                }
+                let bitmap = self.opaque(TILE, TILE, &pixels)?;
+                self.grain.borrow_mut().insert(strength, bitmap.clone());
+                bitmap
+            }
+        };
+        let (mut across, mut down) = (96.0, 96.0);
+        // SAFETY: as in `glass`.
+        unsafe {
+            self.target.GetDpi(&mut across, &mut down);
+            let brush = self.target.CreateBitmapBrush(&bitmap, None, None)?;
+            brush.SetExtendModeX(D2D1_EXTEND_MODE_WRAP);
+            brush.SetExtendModeY(D2D1_EXTEND_MODE_WRAP);
+            brush.SetInterpolationMode(D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
+            brush.SetTransform(&Matrix3x2::scale(96.0 / across, 96.0 / down));
+            brush.cast()
+        }
+    }
+
+    /// A bitmap of premultiplied blue, green, red and alpha.
+    fn opaque(&self, width: u32, height: u32, bgra: &[u8]) -> Result<ID2D1Bitmap> {
+        let properties = D2D1_BITMAP_PROPERTIES {
+            pixelFormat: D2D1_PIXEL_FORMAT {
+                format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+            },
+            dpiX: 96.0,
+            dpiY: 96.0,
+        };
+        debug_assert_eq!(bgra.len(), (width * height * 4) as usize);
+        // SAFETY: `bgra` holds `height` rows of `width` pixels and is copied during the call.
+        unsafe {
+            self.target.CreateBitmap(
+                D2D_SIZE_U { width, height },
+                Some(bgra.as_ptr().cast()),
+                width * 4,
+                &properties,
+            )
+        }
+    }
+
+    /// Soft light or shade around a shape: many faint strokes, one inside the other.
+    fn halo(
+        &self,
+        shape: &ID2D1Geometry,
+        paint: &Paint,
+        area: D2D_RECT_F,
+        size: f32,
+        values: &Values,
+        opacity: f32,
+    ) -> Result<()> {
+        let size = size.clamp(0.5, 60.0);
+        let steps = (size / 1.6).ceil().clamp(3.0, 16.0);
+        let brush = self.brush(paint, area, values, opacity * 1.7 / steps)?;
+        let style = self.round_stroke()?;
+        for i in 0..steps as u32 {
+            // Closer together near the shape, where light falls off fastest.
+            let far = (1.0 - i as f32 / steps).powf(1.5);
+            // SAFETY: drawing on the bound target.
+            unsafe {
+                self.target
+                    .DrawGeometry(shape, &brush, size * 2.0 * far, &style);
+            }
+        }
+        // SAFETY: as above.
+        unsafe { self.target.FillGeometry(shape, &brush, None) };
+        Ok(())
     }
 
     /// The geometry of path data, scaled and moved.
@@ -527,9 +712,16 @@ impl Renderer {
                 fill,
                 stroke,
                 stroke_width,
+                shadow,
+                shadow_size,
+                shadow_drop,
             } => {
                 let scale = view.map_or([1.0; 2], |[vw, vh]| [w / vw.max(0.01), h / vh.max(0.01)]);
                 let shape = self.drawing(d, scale, [x, y])?;
+                if let Some(shadow) = shadow {
+                    let cast = self.drawing(d, scale, [x, y + shadow_drop])?;
+                    self.halo(&cast.cast()?, shadow, area, *shadow_size, values, opacity)?;
+                }
                 if let Some(fill) = fill {
                     let brush = self.brush(fill, area, values, opacity)?;
                     // SAFETY: drawing on the bound target.
@@ -696,6 +888,8 @@ impl Renderer {
                 line_height,
                 outline,
                 plain,
+                glow,
+                glow_size,
             } => {
                 let mut content = if *upper {
                     bind::capitals(text, values, uppercase)
@@ -728,6 +922,11 @@ impl Renderer {
                     spacing: *spacing,
                 };
                 let layout = self.type_.layout(&content, &style, w, h)?;
+                if let Some(glow) = glow {
+                    for letters in self.type_.edges(&self.factory, &layout, x, y)? {
+                        self.halo(&letters, glow, area, *glow_size, values, opacity)?;
+                    }
+                }
                 if *outline > 0.0 {
                     let stroke = self.round_stroke()?;
                     for letters in self.type_.edges(&self.factory, &layout, x, y)? {

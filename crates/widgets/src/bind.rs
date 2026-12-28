@@ -310,6 +310,36 @@ pub fn color(template: &str, values: &Values) -> [f32; 4] {
 /// Every string of an element that may hold a binding, but for its condition.
 #[must_use]
 pub fn templates(element: &Element) -> Vec<&str> {
+    let (mut found, paints) = parts_of(element);
+    for paint in paints {
+        match paint {
+            Paint::Solid(color) => found.push(color),
+            Paint::Glass { tint, .. } => found.extend(tint.as_deref()),
+            Paint::Grain { .. } => {}
+            Paint::Gradient {
+                from, to, center, ..
+            } => {
+                found.extend([from.as_str(), to.as_str()]);
+                found.extend(center.iter().flatten().map(String::as_str));
+            }
+            Paint::Stops { stops, center, .. } => {
+                found.extend(stops.iter().map(|(_, c)| c.as_str()));
+                found.extend(center.iter().flatten().map(String::as_str));
+            }
+        }
+    }
+    found
+}
+
+/// Whether the wallpaper shows through some of the element.
+#[must_use]
+pub fn has_glass(element: &Element) -> bool {
+    let paints = parts_of(element).1;
+    paints.iter().any(|p| matches!(p, Paint::Glass { .. }))
+}
+
+/// The strings of an element and its paints.
+fn parts_of(element: &Element) -> (Vec<&str>, Vec<&Paint>) {
     let mut found: Vec<&str> = element.rotate.iter().map(String::as_str).collect();
     found.extend(element.shift.iter().flatten().map(String::as_str));
     let mut paints: Vec<&Paint> = Vec::new();
@@ -319,10 +349,14 @@ pub fn templates(element: &Element) -> Vec<&str> {
             stroke,
             shadow,
             ..
-        } => paints.extend(fill.iter().chain(stroke).chain(shadow)),
-        Kind::Circle { fill, stroke, .. } | Kind::Path { fill, stroke, .. } => {
-            paints.extend(fill.iter().chain(stroke));
         }
+        | Kind::Path {
+            fill,
+            stroke,
+            shadow,
+            ..
+        } => paints.extend(fill.iter().chain(stroke).chain(shadow)),
+        Kind::Circle { fill, stroke, .. } => paints.extend(fill.iter().chain(stroke)),
         Kind::Symbol { name, color, .. } => {
             found.push(name);
             paints.push(color);
@@ -343,12 +377,13 @@ pub fn templates(element: &Element) -> Vec<&str> {
             color,
             font,
             shadow,
+            glow,
             ..
         } => {
             found.push(text);
             found.push(font);
             paints.push(color);
-            paints.extend(shadow);
+            paints.extend(shadow.iter().chain(glow));
         }
         Kind::Matrix {
             text, color, off, ..
@@ -402,14 +437,7 @@ pub fn templates(element: &Element) -> Vec<&str> {
             paints.extend(others);
         }
     }
-    for paint in paints {
-        match paint {
-            Paint::Solid(color) => found.push(color),
-            Paint::Gradient { from, to, .. } => found.extend([from.as_str(), to.as_str()]),
-            Paint::Stops { stops, .. } => found.extend(stops.iter().map(|(_, c)| c.as_str())),
-        }
-    }
-    found
+    (found, paints)
 }
 
 /// The paths `widget` reads, such as `cpu.usage`, so that only those are collected.

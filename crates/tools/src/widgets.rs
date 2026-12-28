@@ -2,8 +2,10 @@
 //! data, for authoring and checking.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use frame_scene::config::AppSettings;
+use frame_widgets::backdrop::{Backdrop, Scene};
 use frame_widgets::config::{Instance, Paths};
 use frame_widgets::library::Library;
 use frame_widgets::win::render::Renderer;
@@ -72,60 +74,80 @@ pub(crate) fn cmd_render_widget(args: &[String]) -> Result<(), String> {
     if ids.is_empty() {
         ids = library.entries.keys().cloned().collect();
     }
+    let scale = scale.clamp(0.25, 4.0);
+    let entries = ids
+        .iter()
+        .map(|id| {
+            let entry = library.entries.get(id);
+            entry.ok_or_else(|| format!("there is no widget `{id}`"))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let sizes: Vec<(u32, u32)> = entries
+        .iter()
+        .map(|entry| {
+            let [w, h] = entry.widget.size;
+            ((w * scale).ceil() as u32, (h * scale).ceil() as u32)
+        })
+        .collect();
+    let (mut sheet, places) = sheet(&sizes, backdrop.as_deref())?;
+    let (width, height) = sheet.dimensions();
+    let scene = backdrop
+        .and_then(|_| Scene::shrunk(width, height, sheet.as_raw(), [0, 1, 2]))
+        .map(Arc::new);
     let mut renderer = Renderer::new().map_err(|e| e.to_string())?;
-    let mut drawn = Vec::new();
-    for id in &ids {
-        let entry = library
-            .entries
-            .get(id)
-            .ok_or_else(|| format!("there is no widget `{id}`"))?;
+    for (entry, (x, y)) in entries.iter().zip(places) {
+        let behind = scene.as_ref().map(|scene| {
+            let share = scene.width as f32 / width as f32;
+            Backdrop {
+                scene: Arc::clone(scene),
+                at: [x as f32 * share, y as f32 * share],
+                scale: scale * share,
+            }
+        });
         let picture = preview::draw(
             &mut renderer,
             entry,
             &instance,
-            scale.clamp(0.25, 4.0),
+            scale,
             idle,
             &language,
+            behind,
         )?;
-        drawn.push(picture);
+        if bare && entries.len() == 1 {
+            picture.save(&out).map_err(|e| e.to_string())?;
+            return Ok(());
+        }
+        image::imageops::overlay(&mut sheet, &picture, i64::from(x), i64::from(y));
     }
-    if let (true, [picture]) = (bare, drawn.as_slice()) {
-        picture.save(&out).map_err(|e| e.to_string())?;
-        return Ok(());
-    }
-    let sheet = sheet(&drawn, backdrop.as_deref())?;
     sheet.save(&out).map_err(|e| e.to_string())?;
-    println!("{} widget(s) drawn to {}", drawn.len(), out.display());
+    println!("{} widget(s) drawn to {}", entries.len(), out.display());
     Ok(())
 }
 
-/// The pictures in rows on `backdrop`, or on a plain mid grey that flatters nothing.
+/// A picture for widgets of `sizes` in rows, `backdrop` or a plain mid grey that flatters nothing,
+/// and the corner of each.
 fn sheet(
-    pictures: &[image::RgbaImage],
+    sizes: &[(u32, u32)],
     backdrop: Option<&Path>,
-) -> Result<image::RgbaImage, String> {
+) -> Result<(image::RgbaImage, Vec<(u32, u32)>), String> {
     const MARGIN: u32 = 40;
-    let widest = pictures
-        .iter()
-        .map(image::RgbaImage::width)
-        .max()
-        .unwrap_or(1);
+    let widest = sizes.iter().map(|size| size.0).max().unwrap_or(1);
     let limit = (widest + 2 * MARGIN).max(1900);
     let mut positions = Vec::new();
     let (mut x, mut y, mut row_height, mut used) = (MARGIN, MARGIN, 0, 0);
-    for picture in pictures {
-        if x > MARGIN && x + picture.width() + MARGIN > limit {
+    for &(width, height) in sizes {
+        if x > MARGIN && x + width + MARGIN > limit {
             x = MARGIN;
             y += row_height + MARGIN;
             row_height = 0;
         }
         positions.push((x, y));
-        x += picture.width() + MARGIN;
+        x += width + MARGIN;
         used = used.max(x);
-        row_height = row_height.max(picture.height());
+        row_height = row_height.max(height);
     }
     let (width, height) = (used, y + row_height + MARGIN);
-    let mut sheet = match backdrop {
+    let sheet = match backdrop {
         Some(path) => {
             let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
             let photo = frame_widgets::library::decode_picture(&bytes)?;
@@ -144,8 +166,5 @@ fn sheet(
         }
         None => image::RgbaImage::from_pixel(width, height, image::Rgba([92, 96, 102, 255])),
     };
-    for (picture, (x, y)) in pictures.iter().zip(positions) {
-        image::imageops::overlay(&mut sheet, picture, i64::from(x), i64::from(y));
-    }
-    Ok(sheet)
+    Ok((sheet, positions))
 }

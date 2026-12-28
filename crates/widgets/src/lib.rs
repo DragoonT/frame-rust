@@ -1,6 +1,7 @@
 //! Desktop widgets: a declarative format, the data they show, and on Windows the windows that draw
 //! them on the desktop. See `docs/widgets/DESIGN.md`.
 
+pub mod backdrop;
 pub mod bind;
 pub mod cities;
 pub mod config;

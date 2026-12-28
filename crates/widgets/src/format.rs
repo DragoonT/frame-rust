@@ -183,6 +183,21 @@ fn full() -> f32 {
 #[serde(untagged)]
 pub enum Paint {
     Solid(String),
+    /// The wallpaper behind, blurred as through frosted glass.
+    Glass {
+        /// How far it is blurred, in design units.
+        glass: f32,
+        /// A colour laid over it, by its opacity.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tint: Option<String>,
+        /// 1 keeps the colours, more makes them stronger.
+        #[serde(default = "glass_saturation")]
+        saturation: f32,
+    },
+    /// Fine specks, to lie over smooth colours: 0 to 1.
+    Grain {
+        grain: f32,
+    },
     Gradient {
         from: String,
         to: String,
@@ -192,6 +207,12 @@ pub enum Paint {
         /// From the middle outwards instead.
         #[serde(default)]
         radial: bool,
+        /// Where the middle of a radial one is, as shares of the box; numbers or bindings.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        center: Option<[String; 2]>,
+        /// How far a radial one reaches: 1 to the edges of the box.
+        #[serde(default = "one_f32")]
+        reach: f32,
     },
     /// More than two colours, each at a share (0 to 1) of the way.
     Stops {
@@ -200,7 +221,15 @@ pub enum Paint {
         angle: f32,
         #[serde(default)]
         radial: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        center: Option<[String; 2]>,
+        #[serde(default = "one_f32")]
+        reach: f32,
     },
+}
+
+fn glass_saturation() -> f32 {
+    1.25
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -349,6 +378,14 @@ pub enum Kind {
         stroke: Option<Paint>,
         #[serde(default = "one_f32")]
         stroke_width: f32,
+        /// A soft shadow of this colour, or light when it is bright.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        shadow: Option<Paint>,
+        #[serde(default = "shadow_size")]
+        shadow_size: f32,
+        /// How far below the shape the shadow falls.
+        #[serde(default)]
+        shadow_drop: f32,
     },
     /// A picture by name: the weather's, or one of a small set of signs.
     Symbol {
@@ -448,6 +485,12 @@ pub enum Kind {
         /// Writes accented Latin letters without their marks, for fonts that lack them.
         #[serde(default)]
         plain: bool,
+        /// Light of this colour around the letters.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        glow: Option<Paint>,
+        /// How far the light reaches.
+        #[serde(default = "shadow_size")]
+        glow_size: f32,
     },
     /// Text drawn as a dot matrix, 5x7 dots a character, fitted into the box.
     Matrix {

@@ -135,6 +135,9 @@ pub struct PreviewRegistry {
     /// Where the widgets' files are, for their previews.
     #[cfg(windows)]
     pub widgets_data: Arc<RwLock<Option<PathBuf>>>,
+    /// The wallpapers seen through widgets with glass, by monitor, and when they were taken.
+    #[cfg(windows)]
+    scenes: Arc<RwLock<Option<TakenScenes>>>,
     /// The processes whose windows are the desktop's picture.
     #[cfg(windows)]
     pub wallpaper_workers: Arc<RwLock<Vec<u32>>>,
@@ -1006,13 +1009,20 @@ fn serve_widget(
         .and_then(|s| s.parse::<f32>().ok())
         .unwrap_or(1.0)
         .clamp(0.1, 3.0);
+    let glass = entry
+        .widget
+        .elements
+        .iter()
+        .any(frame_widgets::bind::has_glass);
+    let behind = glass.then(|| behind_widget(previews, query)).flatten();
     let drawn = WIDGET_RENDERER.with_borrow_mut(|kept| {
         if kept.is_none() {
             *kept = frame_widgets::win::render::Renderer::new().ok();
         }
         let renderer = kept.as_mut().ok_or("Direct2D is not available")?;
-        let picture =
-            frame_widgets::win::preview::draw(renderer, entry, &shown, scale, false, language)?;
+        let picture = frame_widgets::win::preview::draw(
+            renderer, entry, &shown, scale, false, language, behind,
+        )?;
         let mut png = std::io::Cursor::new(Vec::new());
         picture
             .write_to(&mut png, image::ImageFormat::Png)
@@ -1026,6 +1036,57 @@ fn serve_widget(
             not_found("Could not draw")
         }
     }
+}
+
+#[cfg(windows)]
+type TakenScenes = (
+    std::time::Instant,
+    std::collections::BTreeMap<String, Arc<frame_widgets::backdrop::Scene>>,
+);
+
+/// What is behind a widget, by the `m` (monitor) and `at` (left and top as shares of the monitor,
+/// and the share of its width that a design unit is) of `query`.
+#[cfg(windows)]
+fn behind_widget(
+    previews: &PreviewRegistry,
+    query: Option<&str>,
+) -> Option<frame_widgets::backdrop::Backdrop> {
+    let field = |name: &str| query?.split('&').find_map(|kv| kv.strip_prefix(name));
+    let monitor = percent_decode(field("m=")?);
+    let mut at = field("at=")?.split(',').map(|v| v.parse::<f32>().ok());
+    let (left, top, unit) = (at.next()??, at.next()??, at.next()??);
+    if ![left, top, unit].iter().all(|v| v.is_finite()) {
+        return None;
+    }
+    // The library asks for many widgets at once.
+    let fresh = std::time::Duration::from_millis(2500);
+    let known = previews.scenes.read().ok()?.clone();
+    let scenes = match known {
+        Some((taken, scenes)) if taken.elapsed() < fresh => scenes,
+        _ => {
+            let screens: Vec<_> = frame_desktop_host::enumerate_monitors()
+                .ok()?
+                .into_iter()
+                .map(|m| (m.device_name, m.bounds.width(), m.bounds.height()))
+                .collect();
+            let scenes: std::collections::BTreeMap<_, _> =
+                frame_widgets::win::scenery::now(&screens)
+                    .into_iter()
+                    .map(|(name, scene)| (name, Arc::new(scene)))
+                    .collect();
+            if let Ok(mut kept) = previews.scenes.write() {
+                *kept = Some((std::time::Instant::now(), scenes.clone()));
+            }
+            scenes
+        }
+    };
+    let scene = scenes.get(&monitor)?;
+    let (width, height) = (scene.width as f32, scene.height as f32);
+    Some(frame_widgets::backdrop::Backdrop {
+        scene: Arc::clone(scene),
+        at: [left * width, top * height],
+        scale: (unit * width).clamp(1e-3, 10.0),
+    })
 }
 
 #[cfg(windows)]
