@@ -137,6 +137,25 @@ impl Renderer {
         scale: f32,
         state: ViewState,
     ) -> Result<()> {
+        let all = 0..widget.elements.len();
+        self.draw_part(surface, widget, all, values, pictures, scale, state)
+    }
+
+    /// Draws some of the elements, over what the surface holds unless they begin with the first.
+    ///
+    /// # Errors
+    /// As `draw`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_part(
+        &mut self,
+        surface: &Surface,
+        widget: &Widget,
+        part: std::ops::Range<usize>,
+        values: &Values,
+        pictures: &Pictures,
+        scale: f32,
+        state: ViewState,
+    ) -> Result<()> {
         let area = RECT {
             left: 0,
             top: 0,
@@ -150,9 +169,14 @@ impl Renderer {
             self.target.BeginDraw();
             self.target
                 .SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-            self.target.Clear(Some(&D2D1_COLOR_F::default()));
+            if part.start == 0 {
+                self.target.Clear(Some(&D2D1_COLOR_F::default()));
+            }
         }
         for (index, element) in widget.elements.iter().enumerate() {
+            if !part.contains(&index) {
+                continue;
+            }
             if let Some(condition) = &element.visible
                 && !bind::holds(condition, values)
             {
@@ -686,6 +710,10 @@ impl Renderer {
                 }
                 let brush = self.brush(color, area, values, opacity)?;
                 let font = bind::text(font, values);
+                // Its blank of a digit's width is written `!`; its space is a hair.
+                if *plain && font.starts_with("DSEG") {
+                    content = content.replace(' ', "!");
+                }
                 let style = Style {
                     font: &font,
                     size: *size,
@@ -694,7 +722,8 @@ impl Renderer {
                     align: *align,
                     valign: *valign,
                     wrap: *wrap,
-                    fit: *fit,
+                    // The sign for what is cut off has no edges to draw.
+                    fit: *fit || *outline > 0.0,
                     line_height: *line_height,
                     spacing: *spacing,
                 };
@@ -710,6 +739,12 @@ impl Renderer {
                     }
                     return Ok(());
                 }
+                // Tall capitals of display faces may reach out of their box; lines may not.
+                let clip = if *wrap {
+                    D2D1_DRAW_TEXT_OPTIONS_CLIP
+                } else {
+                    D2D1_DRAW_TEXT_OPTIONS_NONE
+                };
                 if let Some(shadow) = shadow {
                     let shade = self.brush(shadow, area, values, opacity)?;
                     let drop = (*size / 20.0).clamp(1.0, 3.0);
@@ -719,23 +754,14 @@ impl Renderer {
                             point(x + drop * 0.5, y + drop),
                             &layout,
                             &shade,
-                            D2D1_DRAW_TEXT_OPTIONS_NONE,
+                            clip,
                         );
                     }
                 }
-                // Not clipped to the box: tall capitals of display faces reach out of it.
                 // SAFETY: drawing on the bound target.
                 unsafe {
-                    self.target.DrawTextLayout(
-                        point(x, y),
-                        &layout,
-                        &brush,
-                        if *wrap {
-                            D2D1_DRAW_TEXT_OPTIONS_CLIP
-                        } else {
-                            D2D1_DRAW_TEXT_OPTIONS_NONE
-                        },
-                    );
+                    self.target
+                        .DrawTextLayout(point(x, y), &layout, &brush, clip);
                 }
             }
             Kind::Matrix {
@@ -1457,5 +1483,35 @@ impl Renderer {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_widget_drawn_in_two_parts_looks_the_same() {
+        let widget = Widget::parse(
+            r##"{"name":"x","size":[60,40],"elements":[
+            {"type":"rect","w":60,"h":40,"radius":12,"fill":"#20406080"},
+            {"type":"circle","x":10,"y":5,"w":30,"h":30,"fill":"#ff8000c0"}]}"##,
+        )
+        .unwrap();
+        let mut renderer = Renderer::new().unwrap();
+        let (values, pictures) = (Values::default(), Pictures::new());
+        let state = ViewState::default();
+        let whole = Surface::new(60, 40).unwrap();
+        renderer
+            .draw(&whole, &widget, &values, &pictures, 1.0, state)
+            .unwrap();
+        let parts = Surface::new(60, 40).unwrap();
+        for part in [0..1, 1..2] {
+            renderer
+                .draw_part(&parts, &widget, part, &values, &pictures, 1.0, state)
+                .unwrap();
+        }
+        assert!(whole.pixels() == parts.pixels());
+        assert!(whole.pixels().iter().any(|p| *p != 0));
     }
 }

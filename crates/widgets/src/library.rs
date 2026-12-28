@@ -1,6 +1,6 @@
 //! The widgets there are to choose from: the built-in ones and those in the user's folder.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
@@ -42,25 +42,19 @@ impl Library {
     /// The built-in widgets, then those under `user_folder`.
     #[must_use]
     pub fn load(user_folder: &Path) -> Self {
+        Self::read(user_folder, |_| true)
+    }
+
+    /// Only the widgets of the given ids: reading all of them takes time and memory.
+    #[must_use]
+    pub fn only(user_folder: &Path, ids: &BTreeSet<String>) -> Self {
+        Self::read(user_folder, |id| ids.contains(id))
+    }
+
+    fn read(user_folder: &Path, wanted: impl Fn(&str) -> bool) -> Self {
         let mut library = Self::default();
-        for (id, json) in BUILTIN {
-            match Widget::parse(json) {
-                Ok(widget) => {
-                    let id = (*id).to_string();
-                    library.entries.insert(
-                        id.clone(),
-                        Entry {
-                            id,
-                            widget,
-                            folder: None,
-                        },
-                    );
-                }
-                Err(error) => library.broken.push(Broken {
-                    id: (*id).to_string(),
-                    error,
-                }),
-            }
+        for (id, json) in BUILTIN.iter().filter(|(id, _)| wanted(id)) {
+            library.take(id, Widget::parse(json), None);
         }
         let Ok(folders) = std::fs::read_dir(user_folder) else {
             return library;
@@ -74,27 +68,30 @@ impl Library {
             else {
                 continue;
             };
-            if !manifest.is_file() {
+            if !wanted(&id) || !manifest.is_file() {
                 continue;
             }
-            match read_limited(&manifest, MAX_MANIFEST_BYTES)
+            let widget = read_limited(&manifest, MAX_MANIFEST_BYTES)
                 .and_then(|bytes| String::from_utf8(bytes).map_err(|e| e.to_string()))
-                .and_then(|json| Widget::parse(json.trim_start_matches('\u{feff}')))
-            {
-                Ok(widget) => {
-                    library.entries.insert(
-                        id.clone(),
-                        Entry {
-                            id,
-                            widget,
-                            folder: Some(folder),
-                        },
-                    );
-                }
-                Err(error) => library.broken.push(Broken { id, error }),
-            }
+                .and_then(|json| Widget::parse(json.trim_start_matches('\u{feff}')));
+            library.take(&id, widget, Some(folder));
         }
         library
+    }
+
+    fn take(&mut self, id: &str, widget: Result<Widget, String>, folder: Option<PathBuf>) {
+        let id = id.to_string();
+        match widget {
+            Ok(widget) => {
+                let entry = Entry {
+                    id: id.clone(),
+                    widget,
+                    folder,
+                };
+                self.entries.insert(id, entry);
+            }
+            Err(error) => self.broken.push(Broken { id, error }),
+        }
     }
 }
 
@@ -178,5 +175,35 @@ mod tests {
         ] {
             assert_eq!(inside(folder, outside), None, "{outside}");
         }
+    }
+
+    #[test]
+    fn every_built_in_widget_reads_and_is_complete() {
+        let library = Library::load(Path::new("nowhere"));
+        assert!(library.broken.is_empty(), "{:?}", library.broken);
+        for (id, entry) in &library.entries {
+            let widget = &entry.widget;
+            assert!(
+                !widget.set.is_empty() && !widget.description.is_empty(),
+                "{id}"
+            );
+            for palette in &widget.palettes {
+                for key in palette.values.keys() {
+                    let known = widget.settings.iter().any(|s| s.key == *key);
+                    assert!(known, "{id}: palette `{}` sets `{key}`", palette.name);
+                }
+            }
+            for path in crate::bind::paths(widget) {
+                if let Some(key) = path.strip_prefix("settings.") {
+                    let known = widget.settings.iter().any(|s| s.key == key);
+                    assert!(known, "{id} has no setting `{key}`");
+                }
+                if let Some(word) = path.strip_prefix("word.") {
+                    assert!(crate::words::word("en", word).is_some(), "{id}: {path}");
+                }
+            }
+        }
+        let one = Library::only(Path::new("nowhere"), &["lcd-clock".to_string()].into());
+        assert_eq!(one.entries.len(), 1);
     }
 }

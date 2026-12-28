@@ -55,6 +55,15 @@ fn number(value: f64, format: &str) -> String {
                 format!("{m}:{s:02}")
             }
         }
+        // As `duration`, by the minute: `3h 42m`, `3d 4h`.
+        "uptime" => {
+            let minutes = (value.max(0.0) / 60.0) as u64;
+            match minutes / 60 {
+                0 => format!("{minutes}m"),
+                h if h < 24 => format!("{h}h {}m", minutes % 60),
+                h => format!("{}d {}h", h / 24, h % 24),
+            }
+        }
         // A bar of so many characters, for widgets made of text.
         _ if format.starts_with("bar") => {
             let length = format[3..].parse().unwrap_or(10usize).min(60);
@@ -119,6 +128,15 @@ pub fn capitals(template: &str, values: &Values, local: impl Fn(&str) -> String)
         .into_iter()
         .map(|part| match part {
             Ok(plain) => plain.to_uppercase(),
+            // Our words are in the app's language, which need not be Windows'.
+            Err((path, format)) if path.starts_with("word.") || path.ends_with(".condition") => {
+                let word = written(path, format, values);
+                if values.language.starts_with("tr") {
+                    word.replace('i', "İ").to_uppercase()
+                } else {
+                    word.to_uppercase()
+                }
+            }
             // A song's name is more often English than not; its own letters tell otherwise.
             Err((path, format)) if path.starts_with("media.") => {
                 let name = written(path, format, values);
@@ -535,6 +553,7 @@ mod tests {
         assert_eq!(number(12.0 * 1024.0, "bytes"), "12 KB");
         assert_eq!(number(75.0 * 3600.0, "duration"), "3d 3h");
         assert_eq!(number(99.9, "floor"), "99");
+        assert_eq!(number(3.0 * 3600.0 + 125.0, "uptime"), "3h 2m");
         let mut values = Values::default();
         values.text("settings.city", "izmir");
         let local = |text: &str| text.replace('i', "İ").to_uppercase();

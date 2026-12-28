@@ -37,13 +37,14 @@ pub(crate) fn cmd_widgets(args: &[String]) -> Result<(), String> {
 }
 
 /// `render-widget <id>... --out <png> [--scale N] [--folder <dir>] [--idle]
-/// [--language tr] [--set key=value]... [--on <picture>]`: draws one widget, or several
+/// [--language tr] [--set key=value]... [--on <picture>] [--bare]`: draws one widget, or several
 /// side by side on a wallpaper-like background.
 pub(crate) fn cmd_render_widget(args: &[String]) -> Result<(), String> {
     let mut ids = Vec::new();
     let (mut out, mut scale, mut folder, mut idle) = (None, 2.0f32, None, false);
     let (mut language, mut backdrop) = (sources::user_language(), None);
     let mut instance = Instance::default();
+    let mut bare = false;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         let mut value = || rest.next().ok_or_else(|| format!("{arg} needs a value"));
@@ -52,6 +53,7 @@ pub(crate) fn cmd_render_widget(args: &[String]) -> Result<(), String> {
             "--scale" => scale = value()?.parse().map_err(|_| "--scale needs a number")?,
             "--folder" => folder = Some(PathBuf::from(value()?)),
             "--idle" => idle = true,
+            "--bare" => bare = true,
             "--language" => language = value()?.clone(),
             "--on" => backdrop = Some(PathBuf::from(value()?)),
             "--set" => {
@@ -86,6 +88,10 @@ pub(crate) fn cmd_render_widget(args: &[String]) -> Result<(), String> {
             &language,
         )?;
         drawn.push(picture);
+    }
+    if let (true, [picture]) = (bare, drawn.as_slice()) {
+        picture.save(&out).map_err(|e| e.to_string())?;
+        return Ok(());
     }
     let sheet = sheet(&drawn, backdrop.as_deref())?;
     sheet.save(&out).map_err(|e| e.to_string())?;

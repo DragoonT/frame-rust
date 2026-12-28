@@ -975,32 +975,36 @@
         </div>
       </main>
 
-      <main class="view view-scroll" id="view-widgets">
-        <div class="page-container">
-          <div class="page-head-row">
-            <div>
-              <h1 class="page-title" data-i18n="widgets.title">Widgets</h1>
-              <p class="page-subtitle" data-i18n="widgets.subtitle">Drag a widget to move it, right-click it for size and more.</p>
+      <main class="view view-split" id="view-widgets">
+        <section class="library-pane">
+          <div class="command-bar">
+            <div class="wd-bar" id="wd-desk-bar">
+              <span id="wd-screen"></span>
+              <button class="win-btn" id="wd-arrange" data-i18n="widgets.arrange">Line them up</button>
+              <button class="win-btn" id="wd-folder" data-i18n="widgets.openFolder">Widgets folder</button>
+              <span class="wd-gap"></span>
+              <button class="win-btn-accent" id="wd-open-library" data-i18n="widgets.addWidgets">Add widgets</button>
             </div>
-            <div class="header-actions">
-              <button class="win-btn" id="widgets-arrange" data-i18n="widgets.arrange" hidden>Line them up</button>
-              <button class="win-btn" id="widgets-reload" data-i18n="common.refresh">Refresh</button>
-              <button class="win-btn" id="widgets-folder" data-i18n="widgets.openFolder">Widgets folder</button>
+            <div class="wd-bar" id="wd-lib-bar" hidden>
+              <button class="win-btn" id="wd-back" data-i18n="widgets.back">Back to the desktop</button>
+              <span id="wd-added" role="status"></span>
+              <span class="wd-gap"></span>
+              <input type="text" class="wd-text" id="wd-search" placeholder="Search widgets" data-i18n-placeholder="widgets.search" aria-label="Search widgets" data-i18n-aria-label="widgets.search" />
             </div>
           </div>
-
-          <h2 class="widgets-heading" data-i18n="widgets.onDesktop">On your desktop</h2>
-          <p class="widget-note" id="widgets-empty" data-i18n="widgets.none">Nothing yet. Add one from the gallery below.</p>
-          <div class="widgets-shown" id="widgets-shown"></div>
-
-          <div class="widgets-gallery-head">
-            <h2 class="widgets-heading" data-i18n="widgets.gallery">Gallery</h2>
-            <div class="win-pivot" id="widgets-categories"></div>
+          <div class="wd-stage-room" id="wd-stage-room">
+            <div class="wd-stage" id="wd-stage"></div>
+            <div class="wd-empty" id="wd-empty" hidden>
+              <p data-i18n="widgets.none">There are no widgets on your desktop yet.</p>
+              <button class="win-btn-accent" id="wd-empty-add" data-i18n="widgets.addWidgets">Add widgets</button>
+            </div>
           </div>
-          <div class="win-card widgets-broken" id="widgets-broken" hidden></div>
-          <div class="widgets-gallery" id="widgets-gallery"></div>
-          <datalist id="widget-fonts"></datalist>
-        </div>
+          <div class="wd-lib" id="wd-lib" hidden>
+            <nav class="wd-rail" id="wd-rail" aria-label="Kinds and sets" data-i18n-aria-label="widgets.railAria"></nav>
+            <div class="wd-wall" id="wd-wall"></div>
+          </div>
+        </section>
+        <aside class="inspector wd-panel" id="wd-panel"></aside>
       </main>
 
       <!-- View 4: Windows 11 Settings -->

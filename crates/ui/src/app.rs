@@ -287,7 +287,7 @@ impl UiSession {
                     .map_or_else(|| "en".to_string(), |guard| guard.clone());
                 // A folder preview can read hundreds of megabytes or build a video thumbnail;
                 // the window must not wait for that.
-                if req.uri().path().starts_with("/browse/") {
+                if req.uri().path().starts_with("/browse/") || req.uri().path() == "/widget-desk" {
                     let previews = previews.clone();
                     std::thread::spawn(move || {
                         responder.respond(serve_ui_request(&previews, &code, &req));
@@ -3932,9 +3932,25 @@ impl UiApp {
                 }
             }
             #[cfg(windows)]
-            UiRequest::WidgetsState => self.push_widgets_to_ui(),
+            UiRequest::WidgetsState => self.push_widgets_to_ui(true),
             #[cfg(windows)]
-            UiRequest::WidgetAdd { widget } => self.add_widget(&widget),
+            UiRequest::WidgetsAdd { widgets, monitor } => {
+                self.add_widgets(&widgets, monitor.as_deref());
+            }
+            #[cfg(windows)]
+            UiRequest::WidgetsChange { change } => self.change_all_widgets(&change),
+            #[cfg(windows)]
+            UiRequest::WidgetSwap { id, widget } => self.swap_widget(&id, &widget),
+            #[cfg(windows)]
+            UiRequest::WidgetDuplicate { id } => self.duplicate_widget(&id),
+            #[cfg(windows)]
+            UiRequest::WidgetMove { id, monitor, x, y } => self.move_widget(&id, monitor, x, y),
+            #[cfg(windows)]
+            UiRequest::WidgetLayoutSave { name } => self.save_widget_layout(&name),
+            #[cfg(windows)]
+            UiRequest::WidgetLayoutLoad { name } => self.load_widget_layout(&name),
+            #[cfg(windows)]
+            UiRequest::WidgetLayoutRemove { name } => self.remove_widget_layout(&name),
             #[cfg(windows)]
             UiRequest::WidgetChange { id, change } => self.change_widget(&id, change),
             #[cfg(windows)]
@@ -3946,7 +3962,14 @@ impl UiApp {
             // The widgets are drawn with Windows' own 2D drawing.
             #[cfg(not(windows))]
             UiRequest::WidgetsState
-            | UiRequest::WidgetAdd { .. }
+            | UiRequest::WidgetsAdd { .. }
+            | UiRequest::WidgetsChange { .. }
+            | UiRequest::WidgetSwap { .. }
+            | UiRequest::WidgetDuplicate { .. }
+            | UiRequest::WidgetMove { .. }
+            | UiRequest::WidgetLayoutSave { .. }
+            | UiRequest::WidgetLayoutLoad { .. }
+            | UiRequest::WidgetLayoutRemove { .. }
             | UiRequest::WidgetChange { .. }
             | UiRequest::WidgetRemove { .. }
             | UiRequest::WidgetsArrange

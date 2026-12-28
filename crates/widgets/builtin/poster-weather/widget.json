@@ -4,6 +4,7 @@
   "category": "weather",
   "set": "Poster",
   "author": "frame-rust",
+  "on_wallpaper": true,
   "size": [
     430,
     220

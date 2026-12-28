@@ -24,6 +24,8 @@ A widget is a folder with a `widget.json` and, if it wants them, pictures and fo
 
 - `category`: `clock`, `calendar`, `system`, `media`, `weather` or `misc`. `set` groups widgets drawn
   alike.
+- `"on_wallpaper": true` for one without a background of its own: it takes the `text` and `accent`
+  colours the user chooses for all such widgets.
 - Sizes are units at 100% scaling. Elements are drawn in order, later ones on top.
 - `palettes` are ready-made choices of settings; the user picks one with a click.
 - `fonts`: `["MyFont.ttf"]`, files of the folder whose families the texts can name.
@@ -77,7 +79,7 @@ Michroma, Pixelify Sans (regular to bold). A text the font cannot write is set i
 ## Values
 
 `{source.field:format}`. Number formats `0`, `00`, `0.0`, `floor`, `bytes`, `rate`, `duration`
-(`3:42:00`, `3d 3h`), `bar20` (twenty characters of █ and ░). Text formats `upper`, `lower`. A missing
+(`3:42:00`, `3d 3h`), `uptime` (`3h 42m`), `bar20` (twenty characters of █ and ░). Text formats `upper`, `lower`. A missing
 value shows as `–`.
 
 | Source | Fields |
@@ -113,8 +115,7 @@ changes. Seconds cost a drawing a second; sound costs thirty.
 { "key": "font", "type": "font", "label": "Font", "default": "Jost" }
 ```
 
-Use the keys `text`, `accent` and `back` for the main colours: "same colours for all widgets" sets
-those.
+Use the keys `text`, `accent` and `back` for the main colours.
 
 ## Trying it
 

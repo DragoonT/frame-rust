@@ -18,6 +18,9 @@ pub struct Widget {
     pub author: String,
     /// The family it is drawn like; the library shows a set's widgets together.
     pub set: String,
+    /// Its letters stand on the wallpaper itself, with nothing of its own behind them: such
+    /// widgets take the colours chosen for all.
+    pub on_wallpaper: bool,
     /// Font files of the widget's folder, whose families its texts can name.
     pub fonts: Vec<String>,
     /// Width and height in design units.

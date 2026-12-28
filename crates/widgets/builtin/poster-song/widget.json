@@ -4,6 +4,7 @@
   "category": "media",
   "set": "Poster",
   "author": "frame-rust",
+  "on_wallpaper": true,
   "size": [
     560,
     170

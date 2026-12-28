@@ -35,6 +35,10 @@ pub struct WidgetChange {
     pub locked: Option<bool>,
     pub topmost: Option<bool>,
     pub enabled: Option<bool>,
+    pub opacity: Option<f32>,
+    pub click_through: Option<bool>,
+    /// `stay`, `fade` or `hide`, while the pointer is over it.
+    pub hover: Option<String>,
 }
 
 /// Incoming JSON message sent from `app.js` via `window.ipc.postMessage(...)`.
@@ -45,10 +49,47 @@ pub enum UiRequest {
     Bootstrap,
     /// The Widgets tab asks for the gallery and what is on the desktop.
     WidgetsState,
-    /// Put a widget of the gallery on the desktop.
+    /// Put widgets of the library on a screen.
     #[cfg_attr(not(windows), allow(dead_code))]
-    WidgetAdd {
+    WidgetsAdd {
+        widgets: Vec<String>,
+        monitor: Option<String>,
+    },
+    /// Change all of them at once.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    WidgetsChange {
+        #[serde(flatten)]
+        change: WidgetChange,
+    },
+    /// Another design in a widget's place.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    WidgetSwap {
+        id: String,
         widget: String,
+    },
+    #[cfg_attr(not(windows), allow(dead_code))]
+    WidgetDuplicate {
+        id: String,
+    },
+    #[cfg_attr(not(windows), allow(dead_code))]
+    WidgetMove {
+        id: String,
+        monitor: String,
+        x: f32,
+        y: f32,
+    },
+    /// Keep the desktop as it is under a name, go back to one, or forget it.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    WidgetLayoutSave {
+        name: String,
+    },
+    #[cfg_attr(not(windows), allow(dead_code))]
+    WidgetLayoutLoad {
+        name: String,
+    },
+    #[cfg_attr(not(windows), allow(dead_code))]
+    WidgetLayoutRemove {
+        name: String,
     },
     /// Change a widget on the desktop.
     #[cfg_attr(not(windows), allow(dead_code))]

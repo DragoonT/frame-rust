@@ -104,6 +104,9 @@ fn quiet(values: &mut Values) {
     }
     values.cover = None;
     values.spectrum = vec![0.0; 64];
+    for key in ["audio.left", "audio.right", "audio.level"] {
+        values.number(key, 0.0);
+    }
     values.flag("battery.present", false);
     // A desktop PC: no battery, and on mains power.
     values.flag("battery.charging", true);

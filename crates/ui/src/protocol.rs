@@ -228,12 +228,20 @@ pub fn serve_ui_request(
                 return crate::browse::serve(&previews.browse, rest);
             }
             #[cfg(windows)]
-            if let Some(id) = other.strip_prefix("widget/") {
-                return serve_widget(previews, &percent_decode(id), false);
-            }
-            #[cfg(windows)]
-            if let Some(id) = other.strip_prefix("widget-instance/") {
-                return serve_widget(previews, &percent_decode(id), true);
+            {
+                let query = request.uri().query();
+                if let Some(id) = other.strip_prefix("widget/") {
+                    return serve_widget(previews, &percent_decode(id), false, query, language);
+                }
+                if let Some(id) = other.strip_prefix("widget-instance/") {
+                    return serve_widget(previews, &percent_decode(id), true, query, language);
+                }
+                if let Some(family) = other.strip_prefix("widget-font/") {
+                    return serve_widget_font(&percent_decode(family));
+                }
+                if other == "widget-desk" {
+                    return serve_desk();
+                }
             }
             if let Some(encoded_key) = other.strip_prefix("preview/") {
                 serve_preview(previews, encoded_key, request.uri().query())
@@ -944,13 +952,28 @@ pub(crate) fn load_or_build_thumbnail(key: &str, path: &Path) -> Option<Vec<u8>>
     }
 }
 
-/// A widget drawn with sample readings: one of the gallery, or one on the desktop with its
-/// settings.
+#[cfg(windows)]
+thread_local! {
+    /// Kept between previews, as the typefaces it has read are most of the work.
+    static WIDGET_RENDERER: std::cell::RefCell<Option<frame_widgets::win::render::Renderer>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Gives the previews' memory back; called while no window is open.
+#[cfg(windows)]
+pub fn forget_widget_renderer() {
+    WIDGET_RENDERER.with_borrow_mut(|renderer| *renderer = None);
+}
+
+/// A widget drawn with sample readings: one of the library, or one on the desktop with its
+/// settings. `s` in the query is its size, `v` changes when it does.
 #[cfg(windows)]
 fn serve_widget(
     previews: &PreviewRegistry,
     id: &str,
     instance: bool,
+    query: Option<&str>,
+    language: &str,
 ) -> Response<Cow<'static, [u8]>> {
     use frame_widgets::config::{Config, Instance, Paths};
 
@@ -970,33 +993,76 @@ fn serve_widget(
             ..Instance::default()
         }
     };
-    let library = frame_widgets::library::Library::load(&paths.folder);
+    let ids = std::iter::once(shown.widget.clone()).collect();
+    let library = frame_widgets::library::Library::only(&paths.folder, &ids);
     let Some(entry) = library.entries.get(&shown.widget) else {
         return not_found("No such widget");
     };
-    let drawn = frame_widgets::win::render::Renderer::new()
-        .map_err(|e| e.to_string())
-        .and_then(|mut renderer| {
-            frame_widgets::win::preview::draw(&mut renderer, entry, &shown, 1.5, false, "en")
-        })
-        .and_then(|picture| {
-            let mut png = std::io::Cursor::new(Vec::new());
-            picture
-                .write_to(&mut png, image::ImageFormat::Png)
-                .map_err(|e| e.to_string())?;
-            Ok(png.into_inner())
-        });
+    let scale = query
+        .and_then(|q| q.split('&').find_map(|kv| kv.strip_prefix("s=")))
+        .and_then(|s| s.parse::<f32>().ok())
+        .unwrap_or(1.0)
+        .clamp(0.1, 3.0);
+    let drawn = WIDGET_RENDERER.with_borrow_mut(|kept| {
+        if kept.is_none() {
+            *kept = frame_widgets::win::render::Renderer::new().ok();
+        }
+        let renderer = kept.as_mut().ok_or("Direct2D is not available")?;
+        let picture =
+            frame_widgets::win::preview::draw(renderer, entry, &shown, scale, false, language)?;
+        let mut png = std::io::Cursor::new(Vec::new());
+        picture
+            .write_to(&mut png, image::ImageFormat::Png)
+            .map_err(|e| e.to_string())?;
+        Ok::<_, String>(png.into_inner())
+    });
     match drawn {
-        Ok(png) => Response::builder()
-            .status(StatusCode::OK)
-            .header(header::CONTENT_TYPE, "image/png")
-            .header(header::CACHE_CONTROL, "no-store")
-            .body(Cow::Owned(png))
-            .unwrap_or_else(|_| Response::new(Cow::Borrowed(b"".as_slice()))),
+        Ok(png) => widget_file(png, "image/png"),
         Err(err) => {
             tracing::warn!("widget preview {id}: {err}");
             not_found("Could not draw")
         }
+    }
+}
+
+#[cfg(windows)]
+fn widget_file(bytes: Vec<u8>, kind: &str) -> Response<Cow<'static, [u8]>> {
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, kind)
+        // The address changes with the contents.
+        .header(header::CACHE_CONTROL, "private, max-age=600")
+        .body(Cow::Owned(bytes))
+        .unwrap_or_else(|_| Response::new(Cow::Borrowed(b"".as_slice())))
+}
+
+/// One of the app's typefaces, for the list to choose from.
+#[cfg(windows)]
+fn serve_widget_font(family: &str) -> Response<Cow<'static, [u8]>> {
+    match frame_widgets::fonts::files(family).and_then(|files| files.first()) {
+        Some(bytes) => widget_file(bytes.to_vec(), "font/ttf"),
+        None => not_found("No such font"),
+    }
+}
+
+/// The picture Windows shows on the desktop, made smaller.
+#[cfg(windows)]
+fn serve_desk() -> Response<Cow<'static, [u8]>> {
+    let made = crate::static_wallpaper::windows_wallpaper()
+        // By its contents: Windows keeps its copy without an extension.
+        .and_then(|path| {
+            let reader = image::ImageReader::open(path).ok()?;
+            reader.with_guessed_format().ok()?.decode().ok()
+        })
+        .and_then(|picture| {
+            let picture = picture.thumbnail(1600, 1600).into_rgb8();
+            let mut jpeg = std::io::Cursor::new(Vec::new());
+            picture.write_to(&mut jpeg, image::ImageFormat::Jpeg).ok()?;
+            Some(jpeg.into_inner())
+        });
+    match made {
+        Some(jpeg) => widget_file(jpeg, "image/jpeg"),
+        None => not_found("No desktop picture"),
     }
 }
 

@@ -104,6 +104,9 @@ struct Widget {
     window: HWND,
     surface: Option<Surface>,
     drawn: Option<u64>,
+    /// For one that moves with the sound: what stands before the first part that does, with the
+    /// signature it was drawn for.
+    still: Option<(u64, Vec<u8>)>,
     state: ViewState,
     /// Pixels per design unit of the widget: the monitor's scale times the user's.
     scale: f32,
@@ -485,11 +488,12 @@ impl Host {
         self.seen = self.stamp();
         self.renderer.type_.forget_folders();
         let config = self.config();
-        let library = Library::load(&self.paths.folder);
+        let shown: Vec<Instance> = config.instances.into_iter().filter(|i| i.enabled).collect();
+        let ids = shown.iter().map(|i| i.widget.clone()).collect();
+        let library = Library::only(&self.paths.folder, &ids);
         for broken in &library.broken {
             tracing::warn!("widget {}: {}", broken.id, broken.error);
         }
-        let shown: Vec<Instance> = config.instances.into_iter().filter(|i| i.enabled).collect();
         if shown.is_empty() {
             // Nothing to show: the app starts the process again when there is.
             // SAFETY: ends this thread's message loop.
@@ -516,6 +520,7 @@ impl Host {
                     widget.paths = bind::paths(&entry.widget);
                     widget.entry = entry;
                     widget.drawn = None;
+                    widget.still = None;
                     Some(widget)
                 }
                 (before, entry) => {
@@ -588,6 +593,7 @@ impl Host {
             window,
             surface: None,
             drawn: None,
+            still: None,
             state: ViewState::default(),
             scale: 1.0,
             covered: false,
@@ -783,12 +789,49 @@ impl Host {
         self.renderer
             .type_
             .use_folder(widget.entry.folder.as_deref(), &widget.entry.widget.fonts);
-        let Some(surface) = &widget.surface else {
+        let Some(surface) = widget.surface.take() else {
             return false;
         };
-        if let Err(err) = self.renderer.draw(
+        let shown = self.paint_on(i, values, &surface);
+        self.widgets[i].surface = Some(surface);
+        shown
+    }
+
+    /// Draws widget `i` on its surface and shows it.
+    fn paint_on(&mut self, i: usize, values: &Values, surface: &Surface) -> bool {
+        let widget = &mut self.widgets[i];
+        // An instrument's case is drawn once; with every sound only its needles and lamps are.
+        let count = widget.entry.widget.elements.len();
+        let still = first_loud(&widget.entry.widget).filter(|first| *first > 0);
+        let mut from = 0;
+        if let Some(first) = still {
+            let now = signature_of(widget, values, 0..first);
+            match &widget.still {
+                Some((then, pixels)) if *then == now => {
+                    surface.restore(pixels);
+                    from = first;
+                }
+                _ => {
+                    let drawn = self.renderer.draw_part(
+                        surface,
+                        &widget.entry.widget,
+                        0..first,
+                        values,
+                        &widget.pictures,
+                        widget.scale,
+                        widget.state,
+                    );
+                    if drawn.is_ok() {
+                        widget.still = Some((now, surface.pixels().to_vec()));
+                        from = first;
+                    }
+                }
+            }
+        }
+        if let Err(err) = self.renderer.draw_part(
             surface,
             &widget.entry.widget,
+            from..count,
             values,
             &widget.pictures,
             widget.scale,
@@ -967,17 +1010,14 @@ impl Host {
             .iter()
             .enumerate()
             .rev()
-            .find_map(|(index, e)| match e.kind {
-                Kind::Button { action, .. }
-                    if x >= e.x
-                        && x < e.x + e.w
-                        && y >= e.y
-                        && y < e.y + e.h
-                        && e.visible.as_ref().is_none_or(|c| bind::holds(c, &values)) =>
-                {
-                    Some((index, action))
-                }
-                _ => None,
+            .find_map(|(index, e)| {
+                let Kind::Button { action, .. } = e.kind else {
+                    return None;
+                };
+                let (x, y) = turned(e, (x, y), &values, true);
+                let inside = x >= e.x && x < e.x + e.w && y >= e.y && y < e.y + e.h;
+                (inside && e.visible.as_ref().is_none_or(|c| bind::holds(c, &values)))
+                    .then_some((index, action))
             })
     }
 
@@ -1099,11 +1139,24 @@ impl Host {
 
 /// What a widget would show now, so that it is drawn only when that changes.
 fn signature(widget: &Widget, values: &Values) -> u64 {
+    signature_of(widget, values, 0..widget.entry.widget.elements.len())
+}
+
+/// The first element that moves with the sound.
+fn first_loud(widget: &crate::format::Widget) -> Option<usize> {
+    widget.elements.iter().position(|e| {
+        matches!(e.kind, Kind::Spectrum { .. })
+            || bind::templates(e).iter().any(|t| t.contains("{audio."))
+            || e.visible.as_ref().is_some_and(|c| c.contains("{audio."))
+    })
+}
+
+fn signature_of(widget: &Widget, values: &Values, part: std::ops::Range<usize>) -> u64 {
     let mut hash = DefaultHasher::new();
     widget.state.month_offset.hash(&mut hash);
     widget.state.hovered.hash(&mut hash);
     widget.scale.to_bits().hash(&mut hash);
-    for element in &widget.entry.widget.elements {
+    for element in &widget.entry.widget.elements[part] {
         // What is hidden changes nothing until it shows.
         let shown = element
             .visible
@@ -1119,7 +1172,9 @@ fn signature(widget: &Widget, values: &Values) -> u64 {
         };
         for template in bind::templates(element) {
             // A gauge's value is taken below.
-            if template.contains('{') && Some(template) != gauge_value {
+            let moves = element.rotate.as_deref() == Some(template)
+                || element.shift.iter().flatten().any(|by| by == template);
+            if template.contains('{') && Some(template) != gauge_value && !moves {
                 bind::text(template, values).hash(&mut hash);
             }
         }
@@ -1169,11 +1224,13 @@ fn signature(widget: &Widget, values: &Values) -> u64 {
             }
             _ => {}
         }
+        // To half a degree and half a pixel: a minute hand creeps too slowly to follow closer.
         if let Some(rotate) = &element.rotate {
-            (bind::value(rotate, values) * 100.0)
-                .round()
-                .to_bits()
-                .hash(&mut hash);
+            ((bind::value(rotate, values) * 2.0).round() as i64).hash(&mut hash);
+        }
+        for by in element.shift.iter().flatten() {
+            let pixels = bind::value(by, values) * f64::from(widget.scale);
+            ((pixels * 2.0).round() as i64).hash(&mut hash);
         }
     }
     hash.finish()
@@ -1185,6 +1242,36 @@ fn gauge(value: &str, max: f32, length: f32, values: &Values) -> u32 {
     (share * length).round() as u32
 }
 
+/// Where a point of an element is drawn, given how it is turned and moved; `back` goes from what
+/// is seen to the element.
+fn turned(
+    e: &crate::format::Element,
+    (x, y): (f32, f32),
+    values: &Values,
+    back: bool,
+) -> (f32, f32) {
+    let [px, py] = e.pivot.unwrap_or([e.x + e.w / 2.0, e.y + e.h / 2.0]);
+    let angle = e
+        .rotate
+        .as_ref()
+        .map_or(0.0, |a| bind::value(a, values) as f32)
+        .to_radians();
+    let [mx, my] = e.shift.as_ref().map_or([0.0; 2], |by| {
+        [&by[0], &by[1]].map(|v| bind::value(v, values) as f32)
+    });
+    let around = |x: f32, y: f32, angle: f32| {
+        let (sin, cos) = angle.sin_cos();
+        let (dx, dy) = (x - px, y - py);
+        (px + dx * cos - dy * sin, py + dx * sin + dy * cos)
+    };
+    if back {
+        around(x - mx, y - my, -angle)
+    } else {
+        let (x, y) = around(x, y, angle);
+        (x + mx, y + my)
+    }
+}
+
 /// The buttons that are shown, in the window's pixels.
 fn buttons(widget: &Widget, values: &Values) -> Vec<Area> {
     widget
@@ -1194,11 +1281,28 @@ fn buttons(widget: &Widget, values: &Values) -> Vec<Area> {
         .iter()
         .filter(|e| matches!(e.kind, Kind::Button { .. }))
         .filter(|e| e.visible.as_ref().is_none_or(|c| bind::holds(c, values)))
-        .map(|e| Area {
-            left: (e.x * widget.scale) as i32,
-            top: (e.y * widget.scale) as i32,
-            right: ((e.x + e.w) * widget.scale).ceil() as i32,
-            bottom: ((e.y + e.h) * widget.scale).ceil() as i32,
+        .map(|e| {
+            let corners = [
+                (e.x, e.y),
+                (e.x + e.w, e.y),
+                (e.x, e.y + e.h),
+                (e.x + e.w, e.y + e.h),
+            ]
+            .map(|corner| turned(e, corner, values, false));
+            let of = |pick: fn(&(f32, f32)) -> f32| {
+                let all = corners.iter().map(pick);
+                (
+                    all.clone().fold(f32::MAX, f32::min),
+                    all.fold(f32::MIN, f32::max),
+                )
+            };
+            let ((left, right), (top, bottom)) = (of(|c| c.0), of(|c| c.1));
+            Area {
+                left: (left * widget.scale) as i32,
+                top: (top * widget.scale) as i32,
+                right: (right * widget.scale).ceil() as i32,
+                bottom: (bottom * widget.scale).ceil() as i32,
+            }
         })
         .collect()
 }

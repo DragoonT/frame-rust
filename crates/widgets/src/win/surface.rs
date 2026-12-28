@@ -82,6 +82,19 @@ impl Surface {
         }
     }
 
+    /// Puts back pixels that `pixels` gave; those of another size are left out.
+    pub fn restore(&self, pixels: &[u8]) {
+        if pixels.len() != self.width as usize * self.height as usize * 4 {
+            return;
+        }
+        // SAFETY: the bitmap holds as many bytes as checked above, and `pixels` is a copy
+        // elsewhere, so that the two do not overlap.
+        unsafe {
+            let _ = GdiFlush();
+            std::ptr::copy_nonoverlapping(pixels.as_ptr(), self.bits, pixels.len());
+        }
+    }
+
     /// The pixels as blue, green, red and alpha, premultiplied.
     #[must_use]
     pub fn pixels(&self) -> &[u8] {

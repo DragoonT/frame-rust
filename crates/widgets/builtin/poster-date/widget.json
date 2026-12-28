@@ -4,9 +4,10 @@
   "category": "calendar",
   "set": "Poster",
   "author": "frame-rust",
+  "on_wallpaper": true,
   "size": [
     370,
-    190
+    206
   ],
   "settings": [
     {
@@ -69,7 +70,7 @@
     {
       "type": "text",
       "x": 0,
-      "y": -16,
+      "y": -8,
       "w": 226,
       "h": 220,
       "text": "{time:dd}",
@@ -77,7 +78,8 @@
       "font": "{settings.font}",
       "color": "{settings.accent}",
       "weight": "black",
-      "spacing": -4
+      "spacing": -4,
+      "fit": true
     },
     {
       "type": "text",

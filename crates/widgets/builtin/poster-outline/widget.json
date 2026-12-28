@@ -4,9 +4,10 @@
   "category": "clock",
   "set": "Poster",
   "author": "frame-rust",
+  "on_wallpaper": true,
   "size": [
     500,
-    190
+    204
   ],
   "settings": [
     {
@@ -69,7 +70,7 @@
     {
       "type": "text",
       "x": 0,
-      "y": -16,
+      "y": -6,
       "w": 244,
       "h": 220,
       "text": "{time:HH}",
@@ -83,7 +84,7 @@
     {
       "type": "text",
       "x": 256,
-      "y": -16,
+      "y": -6,
       "w": 244,
       "h": 220,
       "text": "{time:mm}",
