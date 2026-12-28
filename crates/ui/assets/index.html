@@ -1214,6 +1214,28 @@
               <label class="win-toggle"><input type="checkbox" id="set-pause-max" /><span class="win-toggle-track"></span></label>
             </div>
 
+            <div class="win-setting-card" data-windows-only>
+              <div class="setting-lead">
+                <svg class="setting-ico" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true"><rect x="2.5" y="4.5" width="9" height="7" rx="1.2"/><path d="M9.5 9.5l5.5 2-2.4 1-1 2.4-2.1-5.4Z" stroke-linejoin="round"/></svg>
+                <div>
+                  <div class="setting-title" data-i18n="settings.pauseFocus">Pause while an app is in use</div>
+                  <div class="setting-desc" data-i18n="settings.pauseFocusDesc">Plays only while the desktop has the focus. An app with a &quot;Keep Running&quot; rule does not pause it.</div>
+                </div>
+              </div>
+              <label class="win-toggle"><input type="checkbox" id="set-pause-focus" /><span class="win-toggle-track"></span></label>
+            </div>
+
+            <div class="win-setting-card" data-windows-only>
+              <div class="setting-lead">
+                <svg class="setting-ico" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true"><rect x="2" y="5" width="6.4" height="5.4" rx="1"/><rect x="9.6" y="5" width="6.4" height="5.4" rx="1"/><path d="M3.8 13h2.8M11.4 13h2.8" stroke-linecap="round"/></svg>
+                <div>
+                  <div class="setting-title" data-i18n="settings.pauseAll">Pause all displays together</div>
+                  <div class="setting-desc" data-i18n="settings.pauseAllDesc">A window that pauses one display pauses the others too.</div>
+                </div>
+              </div>
+              <label class="win-toggle"><input type="checkbox" id="set-pause-all" /><span class="win-toggle-track"></span></label>
+            </div>
+
             <div class="win-setting-card">
               <div class="setting-lead">
                 <svg class="setting-ico" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.35">
@@ -1267,7 +1289,7 @@
                 <svg class="setting-ico" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true"><ellipse cx="9" cy="4.5" rx="5.5" ry="2"/><path d="M3.5 4.5v9c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2v-9M3.5 9c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2"/></svg>
                 <div>
                   <div class="setting-title" data-i18n="settings.wallpaperCache">Create wallpaper cache</div>
-                  <div class="setting-desc" data-i18n="settings.wallpaperCacheDesc">With &quot;Free GPU memory when paused&quot;, the last picture of the wallpaper shows right away when you minimize a window, while the scene loads again. Keeps under 2 MB for each wallpaper in use and deletes it when you choose another.</div>
+                  <div class="setting-desc" data-i18n="settings.wallpaperCacheDesc">With &quot;Free GPU memory when paused&quot;, also keeps the last picture of the wallpaper on disk, to show it right away when the app starts, while the scene loads. Takes under 2 MB for each wallpaper in use and is deleted when you choose another.</div>
                 </div>
               </div>
               <label class="win-toggle"><input type="checkbox" id="set-wallpaper-cache" /><span class="win-toggle-track"></span></label>

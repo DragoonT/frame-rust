@@ -89,6 +89,8 @@ pub struct PausePolicy {
     pub pause_on_battery: bool,
     /// Pause rendering when the user session is locked (`Win+L`).
     pub pause_on_session_lock: bool,
+    /// Pause every monitor while an application has the focus, however small its window is.
+    pub pause_on_focus: bool,
     /// Silence the wallpaper while any monitor shows a fullscreen window, also when the wallpaper
     /// itself is on another monitor and keeps moving.
     pub mute_on_fullscreen: bool,
@@ -110,6 +112,7 @@ impl Default for PausePolicy {
             pause_on_energy_saver: false,
             pause_on_battery: false,
             pause_on_session_lock: true,
+            pause_on_focus: false,
             mute_on_fullscreen: false,
             mute_on_maximized: false,
             fullscreen_tolerance_px: 2,
@@ -130,6 +133,7 @@ impl PausePolicy {
             pause_on_energy_saver: false,
             pause_on_battery: false,
             pause_on_session_lock: false,
+            pause_on_focus: false,
             mute_on_fullscreen: false,
             mute_on_maximized: false,
             fullscreen_tolerance_px: 2,
@@ -159,6 +163,8 @@ pub enum PauseReason {
     BorderlessFullscreen,
     /// A visible non-shell window is maximized (`IsZoomed` or covers work area) on this monitor.
     MaximizedWindow,
+    /// An application has the focus and the policy pauses for any.
+    AppFocused,
 }
 
 impl PauseReason {
@@ -193,6 +199,9 @@ pub struct PauseSignals {
     /// Monitors with a visible fullscreen window, whether or not it has the focus. They are in
     /// `maximized_monitors` as well.
     pub fullscreen_monitors: Vec<isize>,
+    /// The user works in an application, not on the desktop. Only looked up for
+    /// [`PausePolicy::pause_on_focus`].
+    pub app_focused: bool,
 }
 
 fn match_foreground_rule(signals: &PauseSignals, policy: &PausePolicy) -> Option<AppRuleBehavior> {
@@ -297,6 +306,10 @@ pub(crate) fn evaluate_pause_states_with_fullscreen(
         None
     };
 
+    let paused_by_focus = policy.pause_on_focus
+        && signals.app_focused
+        && !matches!(fg_rule, Some(AppRuleBehavior::KeepRunning));
+
     let covers_monitor = |m: &MonitorInfo| {
         fullscreen_monitors.contains(&m.handle)
             || signals.foreground_window.is_some_and(|(fg_mon, fg_rect)| {
@@ -309,7 +322,13 @@ pub(crate) fn evaluate_pause_states_with_fullscreen(
         && (fullscreen_monitors
             .iter()
             .any(|h| Some(*h) != keep_running_fg_mon)
-            || (keep_running_fg_mon.is_none() && monitors.iter().any(covers_monitor)));
+            || (keep_running_fg_mon.is_none() && monitors.iter().any(covers_monitor))
+            // A worker knows only its own monitors, but these are of all.
+            || (policy.fullscreen_scope == FullscreenPauseScope::AllMonitors
+                && signals
+                    .fullscreen_monitors
+                    .iter()
+                    .any(|h| Some(*h) != keep_running_fg_mon)));
     let any_maximized = policy.pause_on_maximized
         && signals
             .maximized_monitors
@@ -368,6 +387,11 @@ pub(crate) fn evaluate_pause_states_with_fullscreen(
                 }
             } else {
                 PauseReason::Active
+            };
+            let reason = if reason == PauseReason::Active && paused_by_focus {
+                PauseReason::AppFocused
+            } else {
+                reason
             };
             (m.device_name.clone(), reason)
         })
@@ -535,7 +559,93 @@ pub fn sample_live_pause_signals(
         foreground_exe,
         maximized_monitors,
         fullscreen_monitors,
+        app_focused: false,
     }
+}
+
+/// The window of the application the user works in, or `None` on the desktop.
+///
+/// The taskbar, the Start menu and other parts of the shell take the focus for a moment without
+/// anyone leaving the application, so `previous` stays the answer until its window is gone.
+#[cfg(windows)]
+#[must_use]
+pub fn sample_focused_app(
+    ignored_hwnds: &HashSet<isize>,
+    previous: Option<isize>,
+) -> Option<isize> {
+    // SAFETY: `GetForegroundWindow` returns the current foreground HWND or null.
+    let fg = unsafe { GetForegroundWindow() };
+    let focus = if fg.0.is_null() || !is_on_screen(fg) {
+        Focus::Shell
+    } else if ignored_hwnds.contains(&(fg.0 as isize)) {
+        Focus::Desktop
+    } else {
+        let mut class = [0u16; 128];
+        // SAFETY: `class` is valid writable UTF-16 memory.
+        let len = unsafe { GetClassNameW(fg, &mut class) }.max(0) as usize;
+        // SAFETY: Read-only extended style query on valid `fg`.
+        let overlay = is_overlay_tool_style(unsafe { GetWindowLongPtrW(fg, GWL_EXSTYLE) } as u32);
+        focus_of(
+            &String::from_utf16_lossy(&class[..len]),
+            query_hwnd_exe_basename(fg).as_deref(),
+            overlay,
+        )
+    };
+    match focus {
+        Focus::App => Some(fg.0 as isize),
+        Focus::Desktop => None,
+        Focus::Shell => previous.filter(|hwnd| is_on_screen(HWND(*hwnd as *mut _))),
+    }
+}
+
+/// What has the focus, for [`sample_focused_app`].
+#[cfg(windows)]
+#[derive(Debug, PartialEq, Eq)]
+enum Focus {
+    App,
+    Desktop,
+    /// A part of Windows that is neither.
+    Shell,
+}
+
+#[cfg(windows)]
+fn focus_of(class: &str, exe: Option<&str>, overlay: bool) -> Focus {
+    // An application that stands in for the desktop is a monitor-sized tool window.
+    if overlay || matches!(class, "Progman" | "WorkerW" | "SHELLDLL_DefView") {
+        return Focus::Desktop;
+    }
+    let is = |names: &[&str]| exe.is_some_and(|e| names.iter().any(|n| e.eq_ignore_ascii_case(n)));
+    // Choosing a wallpaper is a reason to see it move.
+    if is(&["frame-rust.exe", "frame-ui.exe"]) {
+        return Focus::Desktop;
+    }
+    if matches!(
+        class,
+        "Shell_TrayWnd"
+            | "Shell_SecondaryTrayWnd"
+            | "NotifyIconOverflowWindow"
+            | "TopLevelWindowForOverflowXamlIsland"
+            | "XamlExplorerHostIslandWindow"
+            | "MultitaskingViewFrame"
+            | "ForegroundStaging"
+            | "#32768"
+    ) || is(&[
+        "StartMenuExperienceHost.exe",
+        "SearchHost.exe",
+        "SearchApp.exe",
+        "ShellExperienceHost.exe",
+        "ShellHost.exe",
+        "LockApp.exe",
+    ]) {
+        return Focus::Shell;
+    }
+    Focus::App
+}
+
+#[cfg(windows)]
+fn is_on_screen(hwnd: HWND) -> bool {
+    // SAFETY: Read-only queries, which fail for a window that is gone.
+    unsafe { IsWindowVisible(hwnd).as_bool() && !IsIconic(hwnd).as_bool() }
 }
 
 #[cfg(windows)]
@@ -780,7 +890,9 @@ pub(crate) fn describe_covering_window(
             .find(|window| window.monitor == monitor)
             .map(|window| HWND(window.hwnd as *mut std::ffi::c_void))?,
         // SAFETY: `GetForegroundWindow` returns the current foreground HWND or null.
-        PauseReason::BorderlessFullscreen => unsafe { GetForegroundWindow() },
+        PauseReason::BorderlessFullscreen | PauseReason::AppFocused => unsafe {
+            GetForegroundWindow()
+        },
         _ => return None,
     };
     if hwnd.0.is_null() {
@@ -915,6 +1027,7 @@ mod tests {
             foreground_exe: None,
             maximized_monitors: vec![],
             fullscreen_monitors: vec![],
+            app_focused: false,
         };
         let states = evaluate_pause_states(&monitors, &signals, &PausePolicy::default());
         assert_eq!(states[0].1, PauseReason::BorderlessFullscreen);
@@ -938,6 +1051,7 @@ mod tests {
             foreground_exe: None,
             maximized_monitors: vec![1],
             fullscreen_monitors: vec![],
+            app_focused: false,
         };
         let states = evaluate_pause_states(&monitors, &signals, &PausePolicy::default());
         assert_eq!(states[0].1, PauseReason::MaximizedWindow);
@@ -967,6 +1081,89 @@ mod tests {
     }
 
     #[test]
+    fn a_focused_app_or_another_monitor_pauses_when_asked_for() {
+        let monitors = [mon("DISPLAY1", 1, PixelRect::new(0, 0, 1920, 1080))];
+        let mut signals = PauseSignals {
+            session_locked: false,
+            battery_saver_active: false,
+            energy_saver_active: false,
+            on_battery_power: false,
+            has_battery: false,
+            exclusive_fullscreen: false,
+            foreground_window: Some((1, PixelRect::new(100, 100, 800, 600))),
+            foreground_exe: Some("notepad.exe".to_string()),
+            maximized_monitors: vec![],
+            fullscreen_monitors: vec![],
+            app_focused: true,
+        };
+        let reason =
+            |s: &PauseSignals, p: &PausePolicy| evaluate_pause_states(&monitors, s, p)[0].1;
+        let on_focus = PausePolicy {
+            pause_on_focus: true,
+            ..PausePolicy::default()
+        };
+        assert_eq!(
+            reason(&signals, &PausePolicy::default()),
+            PauseReason::Active
+        );
+        assert_eq!(reason(&signals, &on_focus), PauseReason::AppFocused);
+        let exempt = PausePolicy {
+            app_rules: vec![AppPauseRule {
+                exe_name: "notepad.exe".to_string(),
+                behavior: AppRuleBehavior::KeepRunning,
+            }],
+            ..on_focus.clone()
+        };
+        assert_eq!(reason(&signals, &exempt), PauseReason::Active);
+        signals.app_focused = false;
+        assert_eq!(reason(&signals, &on_focus), PauseReason::Active);
+
+        // The worker of monitor 1 hears of windows on monitor 2 as well.
+        let together = PausePolicy {
+            fullscreen_scope: FullscreenPauseScope::AllMonitors,
+            ..PausePolicy::default()
+        };
+        signals.foreground_window = Some((2, PixelRect::new(1920, 0, 3840, 1080)));
+        signals.fullscreen_monitors = vec![2];
+        signals.maximized_monitors = vec![2];
+        assert_eq!(
+            reason(&signals, &PausePolicy::default()),
+            PauseReason::Active
+        );
+        assert_eq!(
+            reason(&signals, &together),
+            PauseReason::BorderlessFullscreen
+        );
+        signals.fullscreen_monitors.clear();
+        assert_eq!(reason(&signals, &together), PauseReason::MaximizedWindow);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_shell_is_neither_an_app_nor_the_desktop() {
+        assert_eq!(focus_of("Notepad", Some("notepad.exe"), false), Focus::App);
+        assert_eq!(
+            focus_of("CabinetWClass", Some("explorer.exe"), false),
+            Focus::App
+        );
+        assert_eq!(
+            focus_of("Progman", Some("explorer.exe"), false),
+            Focus::Desktop
+        );
+        assert_eq!(
+            focus_of("Window Class", Some("frame-rust.exe"), false),
+            Focus::Desktop
+        );
+        assert_eq!(
+            focus_of("Shell_TrayWnd", Some("explorer.exe"), false),
+            Focus::Shell
+        );
+        let core = "Windows.UI.Core.CoreWindow";
+        assert_eq!(focus_of(core, Some("SearchHost.exe"), false), Focus::Shell);
+        assert_eq!(focus_of("Overlay", None, true), Focus::Desktop);
+    }
+
+    #[test]
     fn a_window_on_any_monitor_silences_the_wallpaper_when_asked_for() {
         let signals = |maximized: &[isize], fullscreen: &[isize]| PauseSignals {
             session_locked: false,
@@ -979,6 +1176,7 @@ mod tests {
             foreground_exe: Some("rgb.exe".to_string()),
             maximized_monitors: maximized.to_vec(),
             fullscreen_monitors: fullscreen.to_vec(),
+            app_focused: false,
         };
         let film = signals(&[2], &[2]);
         let maximized = signals(&[2], &[]);
@@ -1030,6 +1228,7 @@ mod tests {
             foreground_exe: None,
             maximized_monitors: vec![],
             fullscreen_monitors: vec![],
+            app_focused: false,
         };
         assert!(
             evaluate_pause_states(&monitors, &desktop, &PausePolicy::default())
@@ -1099,6 +1298,7 @@ mod tests {
             foreground_exe: None,
             maximized_monitors: vec![],
             fullscreen_monitors: vec![],
+            app_focused: false,
         };
         let states = evaluate_pause_states(&monitors, &battery, &PausePolicy::default());
         assert!(states.iter().all(|(_, r)| *r == PauseReason::BatterySaver));
@@ -1114,6 +1314,7 @@ mod tests {
             foreground_exe: None,
             maximized_monitors: vec![],
             fullscreen_monitors: vec![],
+            app_focused: false,
         };
         let batt_policy = PausePolicy {
             pause_on_battery: true,
@@ -1137,6 +1338,7 @@ mod tests {
             foreground_exe: None,
             maximized_monitors: vec![],
             fullscreen_monitors: vec![],
+            app_focused: false,
         };
         let states = evaluate_pause_states(&monitors, &locked, &PausePolicy::default());
         assert!(states.iter().all(|(_, r)| *r == PauseReason::SessionLocked));
@@ -1174,6 +1376,7 @@ mod tests {
             foreground_exe: Some("obs64.exe".to_string()),
             maximized_monitors: vec![],
             fullscreen_monitors: vec![],
+            app_focused: false,
         };
         assert_eq!(
             evaluate_pause_states(&monitors, &obs, &policy)[0].1,
@@ -1192,6 +1395,7 @@ mod tests {
             foreground_exe: Some("chrome.exe".to_string()),
             maximized_monitors: vec![1],
             fullscreen_monitors: vec![],
+            app_focused: false,
         };
         assert_eq!(
             evaluate_pause_states(&monitors, &chrome_max, &policy)[0].1,
@@ -1209,6 +1413,7 @@ mod tests {
             foreground_exe: Some("vlc.exe".to_string()),
             maximized_monitors: vec![],
             fullscreen_monitors: vec![],
+            app_focused: false,
         };
         assert_eq!(
             evaluate_pause_states(&monitors, &vlc, &policy)[0].1,

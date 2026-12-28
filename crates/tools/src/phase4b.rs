@@ -689,11 +689,14 @@ impl SceneRenderBundle {
     }
 }
 
-/// The last picture of each window, on screen while the scene is not loaded ("Create wallpaper
-/// cache"). The copy on disk is for when the wallpaper starts.
+/// The last picture of each window, on screen while the scene is not loaded: without it a pause
+/// that frees the memory leaves a black desktop. The copy on disk ("Create wallpaper cache") is for
+/// when the wallpaper starts.
 #[cfg(windows)]
 struct LastFrames {
-    /// `None` when the setting is off.
+    /// Whether the windows have room for a picture above the scene.
+    supported: bool,
+    /// Where the copy goes, or `None` when the setting is off.
     dir: Option<PathBuf>,
     /// By monitor, with the frames the scene has drawn under it since it came back.
     shown: HashMap<String, (StillFrame, u8)>,
@@ -707,9 +710,10 @@ impl LastFrames {
     /// By then the first frame of the scene is on screen, not only on its way.
     const FRAMES_UNDER: u8 = 3;
 
-    fn new(dir: Option<PathBuf>) -> Self {
+    fn new(supported: bool, dir: Option<PathBuf>) -> Self {
         Self {
-            dir,
+            supported,
+            dir: dir.filter(|_| supported),
             shown: HashMap::new(),
             saved_at: None,
         }
@@ -727,11 +731,14 @@ impl LastFrames {
 
     /// Leaves in each window what the scene shows now.
     fn keep(&mut self, host: &DesktopHost, bundle: &SceneRenderBundle, time_sec: f32) {
-        let Some(dir) = self.dir.clone() else { return };
+        if !self.supported {
+            return;
+        }
         let started = Instant::now();
-        let save = self
-            .saved_at
-            .is_none_or(|at| at.elapsed() >= Self::SAVE_INTERVAL);
+        let save_to = self.dir.clone().filter(|_| {
+            self.saved_at
+                .is_none_or(|at| at.elapsed() >= Self::SAVE_INTERVAL)
+        });
         let mut written = 0;
         for win in host.windows() {
             let monitor = win.monitor();
@@ -746,8 +753,8 @@ impl LastFrames {
             match captured {
                 Ok(picture) => {
                     self.show(&monitor.device_name, win.hwnd_isize(), &picture);
-                    if save {
-                        match picture.save(&dir) {
+                    if let Some(dir) = &save_to {
+                        match picture.save(dir) {
                             Ok(bytes) => written += bytes,
                             Err(err) => eprintln!("Could not save the last frame: {err}"),
                         }
@@ -884,7 +891,7 @@ pub(crate) fn cmd_run_scene(args: &[String]) -> Result<(), String> {
             })
             .flatten();
         let composed = dx12_presentation == Dx12PresentationMode::DirectCompositionVisual;
-        LastFrames::new(dir.filter(|_| composed && backend == GraphicsBackendPreference::Dx12))
+        LastFrames::new(composed && backend == GraphicsBackendPreference::Dx12, dir)
     };
     // Without a wallpaper to replace, the window is in view from the start.
     #[cfg(windows)]

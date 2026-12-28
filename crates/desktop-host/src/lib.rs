@@ -69,7 +69,10 @@ pub use pause::{
     evaluate_app_rule_mute, evaluate_pause_states, evaluate_window_mute,
 };
 #[cfg(windows)]
-pub use pause::{query_battery_saver_active, query_on_battery_power, sample_live_pause_signals};
+pub use pause::{
+    query_battery_saver_active, query_on_battery_power, sample_focused_app,
+    sample_live_pause_signals,
+};
 #[cfg(windows)]
 pub use tray::SystemTrayIcon;
 #[cfg(windows)]

@@ -550,6 +550,12 @@ pub struct AppSettings {
     pub pause_on_fullscreen: bool,
     /// Pause rendering and sound when a maximized window covers a monitor.
     pub pause_on_maximized: bool,
+    /// Pause while any application has the focus, whatever the size of its window (Windows only).
+    #[serde(default)]
+    pub pause_on_focus: bool,
+    /// Let a window that pauses one display pause the others too (Windows only).
+    #[serde(default)]
+    pub pause_all_displays: bool,
     /// Pause when Windows Battery Saver is active.
     pub pause_on_battery_saver: bool,
     /// Pause while Windows 11's Energy Saver is on (Windows only, off by default).
@@ -561,8 +567,8 @@ pub struct AppSettings {
     /// to return VRAM to idle for fullscreen games ("Stop (free memory)" mode, issue #27).
     #[serde(default)]
     pub pause_free_memory: bool,
-    /// Keep the last picture of the wallpapers in use, to show it while they load again after a
-    /// pause that freed their memory. Does nothing without `pause_free_memory`.
+    /// Keep the last picture of the wallpapers in use on disk as well, to show it while they load
+    /// when the app starts. Does nothing without `pause_free_memory`.
     #[serde(default)]
     pub wallpaper_cache: bool,
     /// Fade from the previous wallpaper to the new one instead of cutting (Windows only).
@@ -715,6 +721,8 @@ impl Default for AppSettings {
             muted: false,
             pause_on_fullscreen: true,
             pause_on_maximized: true,
+            pause_on_focus: false,
+            pause_all_displays: false,
             pause_on_battery_saver: true,
             pause_on_energy_saver: false,
             pause_on_battery: false,

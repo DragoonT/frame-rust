@@ -296,6 +296,12 @@ pub enum UiRequest {
         /// Mute wallpaper audio while a maximized window is open on any monitor.
         #[serde(default)]
         mute_on_maximized: Option<bool>,
+        /// Pause while any application has the focus.
+        #[serde(default)]
+        pause_on_focus: Option<bool>,
+        /// Pause every display with the one a window covers.
+        #[serde(default)]
+        pause_all_displays: Option<bool>,
         /// Play again after this many minutes without sound from any application (`0` = never).
         #[serde(default)]
         resume_audio_minutes: Option<u32>,
@@ -942,6 +948,10 @@ pub struct UiSettingsDto {
     pub mute_on_fullscreen: bool,
     /// Mute wallpaper audio while a maximized window is open on any monitor.
     pub mute_on_maximized: bool,
+    /// Pause while any application has the focus.
+    pub pause_on_focus: bool,
+    /// Pause every display with the one a window covers.
+    pub pause_all_displays: bool,
     pub resume_audio_minutes: u32,
     /// Multi-monitor layout mode (`"per_monitor"`, `"clone"`, `"span"`).
     pub display_mode: String,
@@ -1033,6 +1043,8 @@ impl From<&AppSettings> for UiSettingsDto {
             mute_on_other_audio: s.mute_on_other_audio,
             mute_on_fullscreen: s.mute_on_fullscreen,
             mute_on_maximized: s.mute_on_maximized,
+            pause_on_focus: s.pause_on_focus,
+            pause_all_displays: s.pause_all_displays,
             resume_audio_minutes: s.resume_audio_minutes,
             display_mode: s.display_mode.clone(),
             default_monitor: s.resolved_default_monitor().to_string(),

@@ -2927,6 +2927,8 @@ impl UiApp {
                 mute_on_other_audio,
                 mute_on_fullscreen,
                 mute_on_maximized,
+                pause_on_focus,
+                pause_all_displays,
                 resume_audio_minutes,
                 display_mode,
                 default_monitor,
@@ -3014,6 +3016,12 @@ impl UiApp {
                 }
                 if let Some(mute) = mute_on_maximized {
                     self.settings.mute_on_maximized = mute;
+                }
+                if let Some(focus) = pause_on_focus {
+                    self.settings.pause_on_focus = focus;
+                }
+                if let Some(all) = pause_all_displays {
+                    self.settings.pause_all_displays = all;
                 }
                 if let Some(minutes) = resume_audio_minutes {
                     self.settings.resume_audio_minutes = minutes.min(1440);

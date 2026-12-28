@@ -4195,6 +4195,8 @@
     );
     document.getElementById("set-pause-fs").checked = Boolean(state.settings.pauseOnFullscreen);
     document.getElementById("set-pause-max").checked = Boolean(state.settings.pauseOnMaximized);
+    document.getElementById("set-pause-focus").checked = Boolean(state.settings.pauseOnFocus);
+    document.getElementById("set-pause-all").checked = Boolean(state.settings.pauseAllDisplays);
     document.getElementById("set-pause-bat").checked = Boolean(state.settings.pauseOnBatterySaver);
     const pauseBatteryEl = document.getElementById("set-pause-battery");
     if (pauseBatteryEl) pauseBatteryEl.checked = Boolean(state.settings.pauseOnBattery);
@@ -5638,6 +5640,8 @@
         muted: document.getElementById("set-muted").checked,
         pause_on_fullscreen: document.getElementById("set-pause-fs").checked,
         pause_on_maximized: document.getElementById("set-pause-max").checked,
+        pause_on_focus: document.getElementById("set-pause-focus").checked,
+        pause_all_displays: document.getElementById("set-pause-all").checked,
         pause_on_battery_saver: document.getElementById("set-pause-bat").checked,
         pause_on_battery: document.getElementById("set-pause-battery").checked,
         pause_on_energy_saver: document.getElementById("set-pause-energy").checked,
