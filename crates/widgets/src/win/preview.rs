@@ -43,8 +43,8 @@ pub fn sample_values() -> Values {
     values.number("system.uptime", 3.0 * 3600.0 + 42.0 * 60.0);
     values.text("system.user", "frame");
     values.text("system.computer", "desktop");
-    values.text("media.title", "Midnight City");
-    values.text("media.artist", "M83");
+    values.text("media.title", "Evening Tide");
+    values.text("media.artist", "North Harbor");
     values.text("media.album", "Hurry Up, We're Dreaming");
     values.flag("media.playing", true);
     values.flag("media.present", true);
