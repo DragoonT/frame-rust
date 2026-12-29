@@ -41,7 +41,7 @@ If you use Wallpaper Engine, your Steam subscriptions are already in the library
   <img src="docs/assets/library.webp" alt="The library, with a wallpaper picked and its settings beside it" width="100%" />
 </p>
 
-You can try a wallpaper on the real desktop before keeping it; after a minute it goes back by itself. Each monitor can have its own, or one can stretch across all of them. Playlists change them on a timer, and OLED care moves on to the next one before any has been up too long. While music plays, the wallpaper can become the record that is spinning.
+You can try a wallpaper on the real desktop before keeping it; after a minute it goes back by itself. Each monitor can have its own, or one can stretch across all of them. Playlists change them on a timer or by the time of day, and OLED care moves on to the next one before any has been up too long. While music plays, the wallpaper can become the record that is spinning.
 
 Want to keep your favourite scene behind the song? In **Music → Appearance → Background**, pick a Wallpaper Engine scene from your library. The scene stays silent while the album cover, track details and visualizer appear over it. [How to use scenes in Music](docs/music/README.md).
 
@@ -78,7 +78,7 @@ There is no account, no telemetry and nothing to pay for.
 
 Windows 10 or 11. From the [latest release](https://github.com/aliumutidiz/frame-rust/releases/latest) take the installer, `frame-rust-*-win64-setup.msi`, or the portable `.zip`.
 
-Free code signing for official Windows releases is provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org); see the [code signing policy](CODE_SIGNING_POLICY.md) for team roles and privacy. Version 3.6.0 and earlier are not signed yet: SmartScreen may ask before the first start, and an antivirus now and then flags a new release by mistake. GitHub builds every file from this repository, and you can check that yours is one of them:
+Free code signing for official Windows releases is provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org); see the [code signing policy](CODE_SIGNING_POLICY.md) for team roles and privacy. Version 3.7.0 and earlier are not signed yet: SmartScreen may ask before the first start, and an antivirus now and then flags a new release by mistake. GitHub builds every file from this repository, and you can check that yours is one of them:
 
 ```powershell
 gh attestation verify <the file you downloaded> --repo aliumutidiz/frame-rust

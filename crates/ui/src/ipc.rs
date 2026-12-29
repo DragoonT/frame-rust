@@ -274,6 +274,8 @@ pub enum UiRequest {
         /// Minutes between wallpapers (`0` = only by hand).
         interval_minutes: u32,
     },
+    /// The Widgets tab was pointed out or opened: never point it out again.
+    WidgetsTabSeen,
     /// Change which playlist plays from when in the day.
     SaveDayPlaylists {
         enabled: bool,
@@ -751,6 +753,8 @@ pub struct UiStateSnapshot {
     pub we_installed: bool,
     /// Whether this binary is running from a portable ZIP extraction rather than an MSI install.
     pub is_portable_install: bool,
+    /// Point out the Widgets tab, which is new to this user.
+    pub widgets_hint: bool,
     /// Built-in 100% free MIT live wallpaper catalog entries.
     pub catalog: Vec<CatalogItem>,
     /// Latest auto-update check snapshot, if completed.

@@ -2007,6 +2007,7 @@ impl UiApp {
             app_version: CURRENT_VERSION.to_string(),
             we_installed: self.we_installed,
             is_portable_install: is_portable_install(),
+            widgets_hint: self.points_out_widgets(),
             catalog: list_free_catalog(&installed_ids),
             update_info: self.latest_update.clone(),
             toast,
@@ -2018,6 +2019,21 @@ impl UiApp {
         #[cfg(target_os = "linux")]
         if let Some(setup) = &self.setup {
             session.push_setup(setup.notice());
+        }
+    }
+
+    /// Whether to point out the Widgets tab. Only while the version that brought attention to it is
+    /// the current one, once, and not to someone who has had widgets.
+    fn points_out_widgets(&self) -> bool {
+        #[cfg(windows)]
+        {
+            is_widgets_release(CURRENT_VERSION)
+                && !self.settings.widgets_tab_seen
+                && !self.widgets.ever_used()
+        }
+        #[cfg(not(windows))]
+        {
+            false
         }
     }
 
@@ -2639,6 +2655,11 @@ impl UiApp {
                         self.set_playlist_interval(interval_minutes);
                         self.show_playlist(id);
                     }
+                }
+            }
+            UiRequest::WidgetsTabSeen => {
+                if !std::mem::replace(&mut self.settings.widgets_tab_seen, true) {
+                    self.save_settings();
                 }
             }
             UiRequest::SaveDayPlaylists { enabled, times } => {
@@ -4702,6 +4723,12 @@ fn is_importable_file(path: &std::path::Path) -> bool {
         )
 }
 
+/// The releases that point out the Widgets tab: 3.7.0 and its fixes.
+#[cfg(any(windows, test))]
+fn is_widgets_release(version: &str) -> bool {
+    version.starts_with("3.7.")
+}
+
 /// The day, as [`frame_scene::day_number`] counts, and the minutes since midnight, local time.
 fn local_day_and_minute() -> (i64, u32) {
     #[cfg(windows)]
@@ -5327,6 +5354,13 @@ mod tests {
 
         // A display without a wallpaper is left alone.
         assert_eq!(displays(&settings("per_monitor", "default", &[D2])), [D2]);
+    }
+
+    #[test]
+    fn the_widgets_tab_is_pointed_out_in_3_7_only() {
+        let pointed_out =
+            ["3.6.0", "3.7.0", "3.7.1", "3.8.0", "3.70.0", "4.0.0"].map(is_widgets_release);
+        assert_eq!(pointed_out, [false, true, true, false, false, false]);
     }
 
     #[test]

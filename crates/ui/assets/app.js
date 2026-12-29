@@ -720,6 +720,10 @@
 
   window.__frameReceiveState = function (snapshot) {
     applyPlatform(snapshot.settings?.platform, snapshot.settings?.plasma);
+    if (snapshot.widgetsHint) {
+      state.widgetsHint = true;
+      pointOutWidgets();
+    }
     if (snapshot.accent) applyWindowsAccent(snapshot.accent);
     state.library = snapshot.library || [];
     state.scannedRoots = snapshot.scannedRoots || [];
@@ -5315,7 +5319,31 @@
     el.textContent = `${installed} · ${displays}${ram}${workers}`;
   }
 
+  /** Lets the Widgets tab glow, once: it is new to who has never had a widget. */
+  function pointOutWidgets() {
+    const tab = document.querySelector('.folder-tab[data-view="widgets"]');
+    if (!tab || tab.hidden || state.view === "widgets" || pointOutWidgets.done) return;
+    pointOutWidgets.done = true;
+    // Behind another window or a dialog it would not be seen, so it starts and counts only then.
+    const covered = () => document.hidden || document.querySelector(".modal-backdrop:not([hidden])");
+    let seconds = 0;
+    const timer = setInterval(() => {
+      if (state.view === "widgets") { clearInterval(timer); return; }
+      if (covered()) return;
+      tab.classList.add("is-new");
+      seconds += 1;
+      if (seconds < 4) return;
+      clearInterval(timer);
+      post({ cmd: "widgetsTabSeen" });
+    }, 1000);
+  }
+
   function switchView(viewName) {
+    if (viewName === "widgets") {
+      document.querySelector('.folder-tab[data-view="widgets"]').classList.remove("is-new");
+      if (state.widgetsHint) post({ cmd: "widgetsTabSeen" });
+      state.widgetsHint = false;
+    }
     state.view = viewName;
     document.querySelectorAll("[data-view]").forEach((t) => {
       const active = t.dataset.view === viewName;
