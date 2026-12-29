@@ -2,7 +2,7 @@
 use super::{MediaMetadataSnapshot, MediaPlaybackState, MediaSourceFilter};
 use windows::Win32::Foundation::{HWND, LPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetWindowTextW, GetWindowThreadProcessId,
+    EnumWindows, GetClassNameW, GetWindowTextW, GetWindowThreadProcessId,
 };
 use windows::core::BOOL;
 
@@ -20,6 +20,13 @@ fn title(caption: &str) -> Option<&str> {
 /// A browser tab with a VLC-like title or an idle playlist must not become Now Playing.
 pub(super) fn playing_title() -> Option<String> {
     unsafe extern "system" fn visit(hwnd: HWND, data: LPARAM) -> BOOL {
+        // VLC 3 on Windows uses Qt. Skip unrelated windows before reading captions.
+        let mut class = [0u16; 64];
+        // SAFETY: EnumWindows supplies the handle and the slice bounds the write.
+        let len = unsafe { GetClassNameW(hwnd, &mut class) }.max(0) as usize;
+        if !class[..len].starts_with(&[b'Q' as u16, b't' as u16]) {
+            return BOOL(1);
+        }
         let mut buf = [0u16; 1024];
         // SAFETY: EnumWindows supplies the handle and the slice bounds the write.
         let len = unsafe { GetWindowTextW(hwnd, &mut buf) }.max(0) as usize;
@@ -55,7 +62,10 @@ mod tests {
 
     #[test]
     fn extracts_track_without_splitting_hyphenated_titles() {
-        assert_eq!(title("Artist - Song - VLC media player"), Some("Artist - Song"));
+        assert_eq!(
+            title("Artist - Song - VLC media player"),
+            Some("Artist - Song")
+        );
         assert_eq!(title("موسيقى - VLC"), Some("موسيقى"));
         assert_eq!(title("VLC media player"), None);
         assert_eq!(title(" - VLC media player"), None);
