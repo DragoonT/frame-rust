@@ -954,9 +954,7 @@ pub(crate) fn cmd_run_scene(args: &[String]) -> Result<(), String> {
     );
     println!("Press Ctrl-C to exit cleanly.");
 
-    let mut audio_capture = bundle
-        .renderer
-        .uses_audio()
+    let mut audio_capture = (bundle.renderer.uses_audio() && !saved_settings.sound_reaction_off)
         .then(WasapiLoopbackCapture::start);
     let mut smtc_monitor = bundle.renderer.uses_media().then(start_media_monitor);
     let mut media_rev = 0u64;

@@ -214,6 +214,10 @@ fn clamp_finite(val: f32, min: f32, max: f32, fallback: f32) -> f32 {
 pub const MONITOR_PLAYLIST_OFF: &str = "__off__";
 /// Sentinel `MonitorPlaylistConfig::playlist_id` value forcing All Wallpapers (or Favorites) on a display.
 pub const MONITOR_PLAYLIST_ALL: &str = "__all__";
+/// In place of a playlist in a [`Shortcut`]: pause or resume (#325).
+pub const SHORTCUT_PAUSE: &str = "__pause__";
+/// In place of a playlist in a [`Shortcut`]: sound off or on.
+pub const SHORTCUT_MUTE: &str = "__mute__";
 
 /// Optional per-display playlist and auto-cycle interval override (#78).
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -314,8 +318,8 @@ const MAX_SHORTCUTS: usize = 32;
 pub struct Shortcut {
     /// As [`parse_shortcut`] reads it, such as `Ctrl+Down`.
     pub keys: String,
-    /// `None` for the next wallpaper, [`MONITOR_PLAYLIST_ALL`] for all wallpapers, else the id of
-    /// the playlist to show.
+    /// `None` for the next wallpaper, [`MONITOR_PLAYLIST_ALL`] for all wallpapers,
+    /// [`SHORTCUT_PAUSE`], [`SHORTCUT_MUTE`], else the id of the playlist to show.
     pub playlist_id: Option<String>,
     /// Device name of the display it is for, `None` for all of them.
     pub monitor: Option<String>,
@@ -617,6 +621,15 @@ pub struct AppSettings {
     /// Hide the desktop icons after this many idle minutes (`0` = never, the default).
     #[serde(default)]
     pub hide_desktop_icons_minutes: u32,
+    /// Hide the taskbar along with the icons (#322).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hide_taskbar_when_idle: bool,
+    /// Scenes do not move with the mouse (#326).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub parallax_off: bool,
+    /// Scenes and web pages do not hear what the computer plays (#326).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sound_reaction_off: bool,
     /// Launch `frame-ui --minimized` automatically when signing into Windows (default `false`).
     pub start_with_windows: bool,
     /// Match the static Windows desktop wallpaper to a still of the active live wallpaper
@@ -744,6 +757,9 @@ impl Default for AppSettings {
             single_decode_clone: false,
             wallpapers_stopped: false,
             hide_desktop_icons_minutes: 0,
+            hide_taskbar_when_idle: false,
+            parallax_off: false,
+            sound_reaction_off: false,
             start_with_windows: false,
             sync_windows_wallpaper: true,
             sync_windows_lockscreen: false,
@@ -1288,7 +1304,8 @@ impl AppSettings {
             parse_shortcut(&shortcut.keys)
                 .is_some_and(|k| seen_keys.insert((k.ctrl, k.alt, k.shift, k.key)))
                 && shortcut.playlist_id.as_deref().is_none_or(|id| {
-                    id == MONITOR_PLAYLIST_ALL || playlists.iter().any(|p| p.id == id)
+                    matches!(id, MONITOR_PLAYLIST_ALL | SHORTCUT_PAUSE | SHORTCUT_MUTE)
+                        || playlists.iter().any(|p| p.id == id)
                 })
         });
         self.shortcuts.truncate(MAX_SHORTCUTS);
@@ -2065,11 +2082,22 @@ mod tests {
                 shortcut("Ctrl+Left", Some(MONITOR_PLAYLIST_ALL)),
                 shortcut("Ctrl+C", None),
                 shortcut("Ctrl+Right", None),
+                shortcut("Ctrl+F9", Some(SHORTCUT_PAUSE)),
+                shortcut("Ctrl+F10", Some(SHORTCUT_MUTE)),
             ],
             ..AppSettings::default()
         };
         settings.sanitize();
         let kept: Vec<&str> = settings.shortcuts.iter().map(|s| s.keys.as_str()).collect();
-        assert_eq!(kept, ["Ctrl+Down", "Ctrl+Left", "Ctrl+Right"]);
+        assert_eq!(
+            kept,
+            [
+                "Ctrl+Down",
+                "Ctrl+Left",
+                "Ctrl+Right",
+                "Ctrl+F9",
+                "Ctrl+F10"
+            ]
+        );
     }
 }
