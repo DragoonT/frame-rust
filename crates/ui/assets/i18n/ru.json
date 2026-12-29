@@ -859,7 +859,7 @@
   "workshop.browser": "Браузер",
   "workshop.browserTitle": "Открыть страницу элемента Мастерской в браузере",
   "workshop.downloadHint": "Загружается прямо в вашу библиотеку.",
-  "workshop.downloads": "Загрузки",
+  "workshop.downloads": "Очередь загрузок Steam",
   "workshop.downloadsTitle": "Открыть очередь загрузок Steam, если Steam приостановил загрузки Мастерской",
   "workshop.emptyHint": "Выберите обои, чтобы посмотреть сведения и подписаться через клиент Steam.",
   "workshop.emptySub": "Попробуйте другое ключевое слово или сбросьте фильтры.",
