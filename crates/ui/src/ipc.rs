@@ -1012,6 +1012,8 @@ impl UiMusicSettingsDto {
 pub struct UiSettingsDto {
     /// Host operating system (`"windows"` or `"linux"`), used by the UI for platform wording.
     pub platform: &'static str,
+    #[cfg(target_os = "linux")]
+    pub plasma: bool,
     /// UI language code (`"en"`, `"zh-CN"`, `"tr"`, `"es"`, `"ar"`, `"fa"`, `"fr"`, or `"ru"`).
     pub language: String,
     /// Quality preset identifier (`"low"`, `"medium"`, `"high"`, `"ultra"`, or `"custom"`).
@@ -1133,6 +1135,8 @@ impl From<&AppSettings> for UiSettingsDto {
     fn from(s: &AppSettings) -> Self {
         Self {
             platform: std::env::consts::OS,
+            #[cfg(target_os = "linux")]
+            plasma: frame_desktop_host::DesktopHost::is_plasma_session(),
             language: s.language.clone(),
             quality_preset: s.quality_preset.clone(),
             target_fps: s.target_fps,

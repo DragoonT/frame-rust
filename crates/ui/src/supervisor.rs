@@ -1831,6 +1831,12 @@ impl WallpaperSupervisor {
 
         let (effective_volume, effective_muted) = settings.effective_audio_for_path(wallpaper_path);
         let mut cmd = Command::new(&self.worker_exe);
+        // Keep the title compatible with older Plasma plugins. Only the private
+        // compositor interprets this app id as a request to fade in a replacement.
+        #[cfg(target_os = "linux")]
+        if settings.smooth_transition && frame_desktop_host::DesktopHost::is_plasma_session() {
+            cmd.env("FRAME_PLASMA_APP_ID", "io.github.frame_rust.Wallpaper.Fade");
+        }
         cmd.arg("run-wallpaper")
             .arg(wallpaper_path)
             .arg("--no-tray")

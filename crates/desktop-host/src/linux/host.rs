@@ -732,13 +732,25 @@ impl Drop for DesktopHost {
     }
 }
 
-/// Selects and connects the backend for the running desktop.
-fn default_backend() -> Result<Box<dyn ShellBackend>> {
-    let desktop = std::env::var("XDG_CURRENT_DESKTOP")
+fn session_desktop() -> Option<String> {
+    std::env::var("XDG_CURRENT_DESKTOP")
         .ok()
         .filter(|s| !s.is_empty())
         .or_else(|| std::env::var("XDG_SESSION_DESKTOP").ok())
-        .or_else(|| std::env::var_os("KDE_FULL_SESSION").map(|_| "KDE".to_owned()));
+        .or_else(|| std::env::var_os("KDE_FULL_SESSION").map(|_| "KDE".to_owned()))
+}
+
+impl DesktopHost {
+    /// Whether wallpaper workers use the Plasma plugin's private compositor.
+    #[must_use]
+    pub fn is_plasma_session() -> bool {
+        super::backend::is_plasma(session_desktop().as_deref())
+    }
+}
+
+/// Selects and connects the backend for the running desktop.
+fn default_backend() -> Result<Box<dyn ShellBackend>> {
+    let desktop = session_desktop();
     if super::backend::is_plasma(desktop.as_deref()) {
         return create_backend(BackendKind::Plasma);
     }

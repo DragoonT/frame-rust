@@ -44,7 +44,7 @@ use crate::{
     SurfaceCompositionHint,
 };
 
-/// Wayland `app_id` every wallpaper toplevel carries; the shell extension matches on it.
+/// Default wallpaper Wayland `app_id`; the shell extension matches on it.
 pub(crate) const WALLPAPER_APP_ID: &str = "io.github.frame_rust.Wallpaper";
 
 /// Prefix of every wallpaper window title; the connector name follows the `@`.
@@ -244,7 +244,10 @@ impl WallpaperWindow {
                 })?;
                 let window = shell.create_window(surface, WindowDecorations::None, qh);
                 window.set_title(wallpaper_title(&monitor.device_name));
-                window.set_app_id(WALLPAPER_APP_ID);
+                let app_id = (kind == BackendKind::Plasma)
+                    .then(|| std::env::var("FRAME_PLASMA_APP_ID").ok())
+                    .flatten();
+                window.set_app_id(app_id.as_deref().unwrap_or(WALLPAPER_APP_ID));
                 WindowRole::Xdg(window)
             }
             BackendKind::WlrLayerShell => {
