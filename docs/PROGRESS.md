@@ -1,6 +1,7 @@
 # Project Progress
 
 ## Current Phase
+- **v3.7.0 (2026-12-29)** — released; notes in `docs/releases/v3.7.0.md`. The entries below marked unreleased are part of it.
 - **Unreleased (2026-12-29)** — the Widgets tab glows once in 3.7.x for who has never had a widget (`is_widgets_release`, `widgets_tab_seen`); gone for good once it was seen for four seconds or the tab was opened. Checked in the app with the version set to 3.7.0. The code can go after 3.8.
 - **Unreleased (2026-12-29)** — Now Playing over a scene (`#334`): a soft shade behind the texts and buttons, so that they can be read over bright scenes. The built-in backgrounds are drawn as before.
 - **Unreleased (2026-12-29)** — playlists and folders by the time of day (`#318`): a list of times in the Playlists window, common to the displays without a playlist of their own. What the user starts stays until the next time; a time missed while the app was closed or the computer asleep is caught up. Checked in the app: the switch at a full minute, the right list at start, a choice by hand kept. On Linux only compiled and tested by CI.
