@@ -1508,7 +1508,7 @@ impl UiApp {
                 let minutes = self.settings.hide_desktop_icons_minutes;
                 let after =
                     (minutes > 0).then(|| Duration::from_secs(u64::from(minutes.min(1440)) * 60));
-                if self.icons.tick(after) {
+                if self.icons.tick(after, self.settings.hide_taskbar_when_idle) {
                     timeout_ms.min(100)
                 } else {
                     timeout_ms
@@ -2963,6 +2963,9 @@ impl UiApp {
                 single_decode_clone,
                 close_to_tray,
                 hide_desktop_icons_minutes,
+                hide_taskbar_when_idle,
+                parallax_off,
+                sound_reaction_off,
                 start_with_windows,
                 allow_web_redirects,
                 allow_web_pointer_input,
@@ -3093,6 +3096,15 @@ impl UiApp {
                 }
                 if let Some(mins) = hide_desktop_icons_minutes {
                     self.settings.hide_desktop_icons_minutes = mins.min(1440);
+                }
+                if let Some(hide) = hide_taskbar_when_idle {
+                    self.settings.hide_taskbar_when_idle = hide;
+                }
+                if let Some(off) = parallax_off {
+                    self.settings.parallax_off = off;
+                }
+                if let Some(off) = sound_reaction_off {
+                    self.settings.sound_reaction_off = off;
                 }
                 if let Some(ct) = close_to_tray {
                     self.settings.close_to_tray = ct;
@@ -4173,6 +4185,11 @@ impl UiApp {
             return;
         };
         let shortcut = shortcut.clone();
+        match shortcut.playlist_id.as_deref() {
+            Some(frame_scene::SHORTCUT_PAUSE) => return self.handle_tray(TrayCommand::TogglePause),
+            Some(frame_scene::SHORTCUT_MUTE) => return self.handle_tray(TrayCommand::ToggleMute),
+            _ => {}
+        }
         // Cloned and spanned displays always show one wallpaper.
         let per_monitor = self
             .settings

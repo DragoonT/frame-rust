@@ -1024,7 +1024,7 @@ fn linux_video_backend_label(backend: MpvRenderBackend) -> &'static str {
 }
 
 #[cfg(any(windows, target_os = "linux"))]
-/// `frame-tools icon-guard --pid <ui> --marker <file>`: shows the desktop icons again if the app
+/// `frame-tools icon-guard --pid <ui> --marker <file>`: shows what was hidden again if the app
 /// that hid them exits while its marker file is still there (#113).
 #[cfg(windows)]
 fn cmd_icon_guard(args: &[String]) -> Result<(), String> {
@@ -1035,10 +1035,7 @@ fn cmd_icon_guard(args: &[String]) -> Result<(), String> {
         .map(Path::new)
         .ok_or_else(|| "missing --marker for `icon-guard`".to_string())?;
     frame_desktop_host::icons::wait_for_process_exit(pid);
-    if marker.exists() {
-        frame_desktop_host::icons::set_desktop_icons_visible(true);
-        let _ = std::fs::remove_file(marker);
-    }
+    frame_desktop_host::icons::undo_marker(marker);
     Ok(())
 }
 

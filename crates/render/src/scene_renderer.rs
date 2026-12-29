@@ -169,6 +169,8 @@ pub struct SceneQualityConfig {
     pub particle_density_percent: u8,
     /// Enable scene-wide post-processing bloom (`general.bloom`).
     pub bloom_enabled: bool,
+    /// Whether the scene may move with the mouse (`general.cameraparallax`).
+    pub parallax: bool,
     /// Per-light 3D shadow map tile resolution (`0` = disabled, `512` = medium, `1024` = high).
     pub shadow_tile_dim: u32,
     /// Enable planar 3D floor reflections (`_rt_Reflection`).
@@ -194,6 +196,7 @@ impl Default for SceneQualityConfig {
             render_scale_percent: 100,
             particle_density_percent: 100,
             bloom_enabled: true,
+            parallax: true,
             shadow_tile_dim: SHADOW_TILE_DIM,
             reflections_enabled: true,
             ssao_enabled: true,
@@ -219,6 +222,7 @@ impl SceneQualityConfig {
             render_scale_percent: s.render_scale_percent.clamp(50, 100),
             particle_density_percent: s.particle_density_percent.clamp(25, 100),
             bloom_enabled: s.bloom_enabled,
+            parallax: !s.parallax_off,
             shadow_tile_dim,
             reflections_enabled: s.reflections_enabled,
             ssao_enabled: s.ssao_enabled,
@@ -3120,6 +3124,8 @@ pub struct SceneRenderer {
     fog_distance_params: [f32; 4],
     lights: Vec<SceneLight>,
     parallax: Cell<ScriptParallax>,
+    /// `false` if the user does not want it, whatever a script says.
+    parallax_allowed: bool,
     /// Where the cursor has taken the parallax, from the center of the screen and upwards.
     parallax_cursor: Cell<[f32; 2]>,
     target_format: wgpu::TextureFormat,
@@ -6377,7 +6383,11 @@ impl SceneRenderer {
             fog_distance_color,
             fog_distance_params,
             lights,
-            parallax: Cell::new(parallax),
+            parallax: Cell::new(ScriptParallax {
+                enabled: parallax.enabled && quality.parallax,
+                ..parallax
+            }),
+            parallax_allowed: quality.parallax,
             parallax_cursor: Cell::default(),
             target_format,
             has_depth,
@@ -6607,7 +6617,10 @@ impl SceneRenderer {
             self.zoom.set(camera.zoom.max(MIN_ZOOM));
             self.static_camera.set(camera);
         }
-        self.parallax.set(parallax.unwrap_or(self.parallax.get()));
+        if let Some(mut parallax) = parallax {
+            parallax.enabled &= self.parallax_allowed;
+            self.parallax.set(parallax);
+        }
     }
 
     /// Takes what scripts did between frames. The layers they create, and what they set on them,
@@ -19190,6 +19203,24 @@ void main() {{
         );
         let still = [(128, 128), (128, 192), (32, 224)];
         assert_eq!(shown(0.5, (0.5, 0.5), &still), [true, true, true]);
+    }
+
+    #[test]
+    fn no_script_turns_parallax_on_against_the_user() {
+        let settings = frame_scene::AppSettings {
+            parallax_off: true,
+            ..Default::default()
+        };
+        assert!(!SceneQualityConfig::from_settings(&settings).parallax);
+        let gpu = headless_gpu();
+        let scene = br#"{ "general": { "orthogonalprojection": { "width": 64, "height": 64 },
+            "cameraparallax": true }, "objects": [] }"#;
+        let mut renderer = load_test_scene(&gpu, &[("scene.json", scene)]);
+        let wanted = renderer.parallax.get();
+        assert!(wanted.enabled);
+        renderer.parallax_allowed = false;
+        renderer.change_view(None, Some(wanted));
+        assert!(!renderer.parallax.get().enabled);
     }
 
     #[test]

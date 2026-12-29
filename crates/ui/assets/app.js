@@ -2579,14 +2579,17 @@
       row.appendChild(select(
         [
           ["", t("tray.nextWallpaper", "Next wallpaper")],
+          ["__pause__", t("settings.hotkey.pause", "Pause / Resume wallpaper")],
+          ["__mute__", t("settings.hotkey.mute", "Mute / Unmute wallpaper audio")],
           ["__all__", t("settings.playlists.allWallpapers", "All Wallpapers")],
           ...state.playlistsDraft.map((p) => [p.id, p.name]),
         ],
         shortcut.playlistId || "",
         t("settings.shortcutAction", "What it does"),
-        (value) => { shortcut.playlistId = value; saveShortcuts(); },
+        (value) => { shortcut.playlistId = value; saveShortcuts(); renderShortcuts(); },
       ));
-      if (state.monitors.length > 1) {
+      const forDisplay = !["__pause__", "__mute__"].includes(shortcut.playlistId);
+      if (state.monitors.length > 1 && forDisplay) {
         row.appendChild(select(
           [
             ["", t("settings.shortcutAllDisplays", "All displays")],
@@ -4308,6 +4311,9 @@
     document.getElementById("set-close-tray").checked = Boolean(state.settings.closeToTray);
     document.getElementById("set-single-decode").checked = Boolean(state.settings.singleDecodeClone);
     document.getElementById("set-hide-icons").value = String(state.settings.hideDesktopIconsMinutes || 0);
+    document.getElementById("set-hide-taskbar").checked = Boolean(state.settings.hideTaskbarWhenIdle);
+    document.getElementById("set-parallax").checked = !state.settings.parallaxOff;
+    document.getElementById("set-sound-reaction").checked = !state.settings.soundReactionOff;
     document.getElementById("set-start-windows").checked = Boolean(state.settings.startWithWindows);
     const syncDesktopEl = document.getElementById("set-sync-win-wallpaper");
     if (syncDesktopEl) syncDesktopEl.checked = Boolean(state.settings.syncWindowsWallpaper);
@@ -5750,6 +5756,9 @@
         close_to_tray: document.getElementById("set-close-tray").checked,
         single_decode_clone: document.getElementById("set-single-decode").checked,
         hide_desktop_icons_minutes: Number(document.getElementById("set-hide-icons").value) || 0,
+        hide_taskbar_when_idle: document.getElementById("set-hide-taskbar").checked,
+        parallax_off: !document.getElementById("set-parallax").checked,
+        sound_reaction_off: !document.getElementById("set-sound-reaction").checked,
         start_with_windows: document.getElementById("set-start-windows").checked,
         sync_windows_wallpaper: Boolean(document.getElementById("set-sync-win-wallpaper") && document.getElementById("set-sync-win-wallpaper").checked),
         sync_windows_lockscreen: Boolean(document.getElementById("set-sync-win-lockscreen") && document.getElementById("set-sync-win-lockscreen").checked),

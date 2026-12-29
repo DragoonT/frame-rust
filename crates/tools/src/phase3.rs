@@ -582,7 +582,11 @@ fn run_web_event_loop(
     let ipc_hz = target_fps.clamp(1, 30);
     let tick_interval = Duration::from_secs_f64(1.0 / f64::from(ipc_hz));
     let mut next_tick = Instant::now();
-    let audio_enabled = project.is_none_or(|p| p.general.supportsaudioprocessing);
+    let hears_sound =
+        !frame_scene::AppSettings::load_or_default(&frame_scene::AppSettings::default_path())
+            .unwrap_or_default()
+            .sound_reaction_off;
+    let audio_enabled = hears_sound && project.is_none_or(|p| p.general.supportsaudioprocessing);
     let mut audio_capture = audio_enabled.then(WasapiLoopbackCapture::start);
     let media_enabled = project.is_none_or(|p| p.general.supportsmultimedia);
     let mut smtc_monitor = media_enabled.then(SmtcMediaMonitor::start);
@@ -701,7 +705,10 @@ fn run_web_event_loop(
 
             // Lazily start WASAPI loopback / SMTC even if `project.json` omitted
             // `supportsaudioprocessing` / `supportsmultimedia` as soon as the page registers a listener.
-            if audio_capture.is_none() && views.values().any(WebWallpaperView::wants_audio) {
+            if hears_sound
+                && audio_capture.is_none()
+                && views.values().any(WebWallpaperView::wants_audio)
+            {
                 audio_capture = Some(WasapiLoopbackCapture::start());
                 sent_silent_audio = false;
             }
