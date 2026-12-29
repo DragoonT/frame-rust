@@ -329,6 +329,14 @@ fn menu_texts(language: &str) -> Menu {
                 "Quitar widget",
                 "Abrir frame-rust",
             ),
+            "pt" => (
+                "Bloquear",
+                "Desbloquear",
+                "Manter à frente",
+                "Tamanho",
+                "Remover widget",
+                "Abrir frame-rust",
+            ),
             "ru" => (
                 "Закрепить",
                 "Открепить",

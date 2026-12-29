@@ -60,6 +60,7 @@ pub fn names(language: &str) -> Names {
         "tr" => "tr-TR",
         "es" => "es-ES",
         "fr" => "fr-FR",
+        "pt" => "pt-BR",
         "ru" => "ru-RU",
         "zh" => "zh-CN",
         "ar" => "ar-SA",

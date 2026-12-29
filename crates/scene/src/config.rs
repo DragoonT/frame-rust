@@ -1339,6 +1339,7 @@ impl AppSettings {
             "zh-cn" | "zh_cn" | "zh" | "zh-hans" => "zh-CN".to_string(),
             "tr" | "tr-tr" | "tr_tr" => "tr".to_string(),
             value if value.split(['-', '_']).next() == Some("es") => "es".to_string(),
+            value if value.split(['-', '_']).next() == Some("pt") => "pt-BR".to_string(),
             "ar" | "ar-sa" | "ar_sa" | "ar-eg" => "ar".to_string(),
             value if value.split(['-', '_']).next() == Some("fa") => "fa".to_string(),
             value if value.split(['-', '_']).next() == Some("fr") => "fr".to_string(),
@@ -1852,6 +1853,18 @@ mod tests {
             let roundtrip: AppSettings =
                 serde_json::from_str(&spanish.to_pretty_json().unwrap()).unwrap();
             assert_eq!(roundtrip.language, "es");
+        }
+
+        for language in ["pt", "pt-BR", "pt_BR", "pt-PT"] {
+            let mut portuguese = AppSettings {
+                language: language.to_string(),
+                ..AppSettings::default()
+            };
+            portuguese.sanitize();
+            assert_eq!(portuguese.language, "pt-BR");
+            let roundtrip: AppSettings =
+                serde_json::from_str(&portuguese.to_pretty_json().unwrap()).unwrap();
+            assert_eq!(roundtrip.language, "pt-BR");
         }
 
         for language in ["fa", "fa-IR", "fa_IR"] {
