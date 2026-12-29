@@ -508,7 +508,7 @@ impl MusicRenderer {
                 entry_point: Some("fs_main"),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: target_format,
-                    blend: None,
+                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
@@ -852,6 +852,33 @@ impl MusicRenderer {
         height: u32,
         time_sec: f32,
     ) {
+        self.render_to_view_mode(gpu, target_view, width, height, time_sec, false);
+    }
+
+    /// Renders only the Music controls and visualizer over an already rendered wallpaper frame.
+    ///
+    /// The stage shader switches to transparent output in this mode, so the Wallpaper Engine
+    /// scene remains visible underneath the album art and controls.
+    pub fn render_overlay_to_view(
+        &mut self,
+        gpu: &GpuContext,
+        target_view: &wgpu::TextureView,
+        width: u32,
+        height: u32,
+        time_sec: f32,
+    ) {
+        self.render_to_view_mode(gpu, target_view, width, height, time_sec, true);
+    }
+
+    fn render_to_view_mode(
+        &mut self,
+        gpu: &GpuContext,
+        target_view: &wgpu::TextureView,
+        width: u32,
+        height: u32,
+        time_sec: f32,
+        overlay: bool,
+    ) {
         let is_playing = self.media.state == MediaPlaybackState::Playing;
         let w = width.max(1);
         let h = height.max(1);
@@ -920,8 +947,10 @@ impl MusicRenderer {
             1.0
         };
 
+        let mut custom = self.custom_params;
+        custom[1] = if overlay { 1.0 } else { 0.0 };
         let uniforms = MusicUniforms {
-            custom: self.custom_params,
+            custom,
             res_time_fade: [w as f32, h as f32, time_sec, bg_fade],
             art_rect: layout.art,
             prog_rect: layout.progress,
@@ -1012,7 +1041,11 @@ impl MusicRenderer {
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        load: if overlay {
+                            wgpu::LoadOp::Load
+                        } else {
+                            wgpu::LoadOp::Clear(wgpu::Color::BLACK)
+                        },
                         store: wgpu::StoreOp::Store,
                     },
                 })],

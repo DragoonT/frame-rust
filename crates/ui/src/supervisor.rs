@@ -1877,6 +1877,14 @@ impl WallpaperSupervisor {
             cmd.arg("--we-assets").arg(we_assets);
         }
         if frame_scene::is_music_wallpaper_dir(wallpaper_path) {
+            if let Some(background) = settings
+                .music
+                .background_wallpaper_path
+                .as_deref()
+                .filter(|path| !path.trim().is_empty())
+            {
+                cmd.arg("--music-background-wallpaper").arg(background);
+            }
             cmd.arg("--source")
                 .arg(&settings.music.source_filter)
                 .arg(if settings.music.visualizer_enabled {

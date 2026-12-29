@@ -43,6 +43,8 @@ If you use Wallpaper Engine, your Steam subscriptions are already in the library
 
 You can try a wallpaper on the real desktop before keeping it; after a minute it goes back by itself. Each monitor can have its own, or one can stretch across all of them. Playlists change them on a timer, and OLED care moves on to the next one before any has been up too long. While music plays, the wallpaper can become the record that is spinning.
 
+Want to keep your favourite scene behind the song? In **Music → Appearance → Background**, pick a Wallpaper Engine scene from your library. The scene stays silent while the album cover, track details and visualizer appear over it. [How to use scenes in Music](docs/music/README.md).
+
 ## Your desktop
 
 There are 119 widgets: clocks, weather, music players, calendars and system meters. They are drawn after real things, so a pilot's watch, a till receipt and a neon sign can hang on the same wall.

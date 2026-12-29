@@ -930,7 +930,7 @@ pub struct UiComboOption {
 pub struct UiMusicSettingsDto {
     /// OS media session filter: `"all"`, `"spotify"`, or `"apple_music"`.
     pub source_filter: String,
-    /// Enable live WASAPI loopback FFT visualizer (`false` disables audio capture entirely).
+    /// Enable the visualizer. Audio-reactive scenes can also request loopback capture.
     pub visualizer_enabled: bool,
     /// Visualizer style: `"bars"`, `"mirror"`, or `"wave"`.
     pub visualizer_style: String,
@@ -938,6 +938,8 @@ pub struct UiMusicSettingsDto {
     pub backdrop_style: String,
     /// Local picture shown behind the Music overlay.
     pub background_path: Option<String>,
+    /// Project directory of the Wallpaper Engine scene rendered behind Music.
+    pub background_wallpaper_path: Option<String>,
     /// Sampling radius in pixels.
     pub background_blur: u8,
     /// Background brightness percentage.
@@ -970,6 +972,7 @@ impl From<&MusicWallpaperConfig> for UiMusicSettingsDto {
             visualizer_style: m.visualizer_style.clone(),
             backdrop_style: m.backdrop_style.clone(),
             background_path: m.background_path.clone(),
+            background_wallpaper_path: m.background_wallpaper_path.clone(),
             background_blur: m.background_blur,
             background_brightness: m.background_brightness,
             background_opacity: m.background_opacity,
@@ -992,6 +995,7 @@ impl UiMusicSettingsDto {
             visualizer_style: self.visualizer_style.clone(),
             backdrop_style: self.backdrop_style.clone(),
             background_path: self.background_path.clone(),
+            background_wallpaper_path: self.background_wallpaper_path.clone(),
             background_blur: self.background_blur,
             background_brightness: self.background_brightness,
             background_opacity: self.background_opacity,
@@ -2012,6 +2016,27 @@ fn music_name(settings: &AppSettings, wallpaper: &std::path::Path) -> Option<Str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn music_background_round_trips_through_the_ui() {
+        let dto: UiMusicSettingsDto = serde_json::from_value(serde_json::json!({
+            "backgroundWallpaperPath": "My wallpapers/Waves",
+            "backgroundPath": "old.png"
+        }))
+        .unwrap();
+        let saved = dto.to_config();
+        let snapshot = serde_json::to_value(UiMusicSettingsDto::from(&saved)).unwrap();
+        assert_eq!(snapshot["backgroundWallpaperPath"], "My wallpapers/Waves");
+        assert!(snapshot["backgroundPath"].is_null());
+
+        let picture: UiMusicSettingsDto =
+            serde_json::from_str(r#"{"backgroundPath":"cover.png"}"#).unwrap();
+        assert_eq!(picture.to_config().background_wallpaper_path, None);
+        assert_eq!(
+            picture.to_config().background_path.as_deref(),
+            Some("cover.png")
+        );
+    }
 
     #[test]
     fn preview_and_entry_paths_cannot_leave_the_wallpaper_folder() {

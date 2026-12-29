@@ -3579,6 +3579,7 @@ impl UiApp {
                         }));
                         return;
                     }
+                    music.background_wallpaper_path = None;
                     music.background_path = Some(path.to_string_lossy().into_owned());
                     self.handle_ipc(UiRequest::SaveMusicSettings {
                         music,

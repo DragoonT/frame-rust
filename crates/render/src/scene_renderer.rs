@@ -10265,6 +10265,22 @@ impl SceneMonitorSurface {
             renderer.render_to_view(gpu, view, w, h, time_sec);
         })
     }
+
+    /// Presents a Wallpaper Engine scene with a transparent Now Playing layer composited over it.
+    pub fn render_scene_music_frame(
+        &self,
+        gpu: &GpuContext,
+        scene: &SceneRenderer,
+        music: &mut crate::music::MusicRenderer,
+        scene_time_sec: f32,
+        music_time_sec: f32,
+        cursor_norm: Option<(f32, f32)>,
+    ) -> Result<()> {
+        self.with_frame_view(gpu, |view, w, h| {
+            scene.render_to_view(gpu, view, w, h, scene_time_sec, cursor_norm);
+            music.render_overlay_to_view(gpu, view, w, h, music_time_sec);
+        })
+    }
 }
 
 #[derive(Default)]
