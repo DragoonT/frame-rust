@@ -718,6 +718,9 @@ pub struct AppSettings {
     pub onboarding_completed: bool,
     /// Whether the user has dismissed the Steam Workshop first-visit info guide.
     pub workshop_notice_dismissed: bool,
+    /// The Widgets tab was pointed out, or opened. It is done once, in 3.7 only.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub widgets_tab_seen: bool,
     /// Automatic playlist wallpaper rotation interval in minutes (`0` = disabled).
     pub playlist_interval_minutes: u32,
     /// Rotate only through Favorite wallpapers when playlist auto-cycle is enabled.
@@ -841,6 +844,7 @@ impl Default for AppSettings {
             check_for_updates: true,
             onboarding_completed: false,
             workshop_notice_dismissed: false,
+            widgets_tab_seen: false,
             playlist_interval_minutes: 0,
             playlist_favorites_only: false,
             playlist_shuffle: true,

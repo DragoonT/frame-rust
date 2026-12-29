@@ -2792,3 +2792,9 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
   .pl-body { grid-template-columns: 150px minmax(0, 1fr); }
   #btn-next-wallpaper-now { margin-inline-start: 0; }
 }
+
+/* A tab that is pointed out once. It breathes a few times and then only keeps a ring. */
+.folder-tab.is-new { position: relative; color: #fff; }
+.folder-tab.is-new::after { content: ""; position: absolute; inset: -1px; border-radius: inherit; pointer-events: none; box-shadow: 0 0 0 2px var(--accent), 0 0 20px 3px var(--accent); opacity: 0.42; animation: tab-new 1.7s ease-in-out 9; }
+@keyframes tab-new { 0%, 100% { opacity: 0.42; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .folder-tab.is-new::after { animation: none; opacity: 0.8; } }
