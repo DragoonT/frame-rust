@@ -16,6 +16,7 @@ struct MusicUniforms {
     spectrum_l: array<vec4<f32>, 16>,
     spectrum_r: array<vec4<f32>, 16>,
     peaks: array<vec4<f32>, 16>,
+    shade: vec4<f32>,           // center and half size of the words, over a scene
 };
 
 @group(0) @binding(8) var t_custom: texture_2d<f32>;
@@ -403,6 +404,14 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         let grain_uv = px / 128.0;
         let grain = textureSample(t_grain, s_grain, grain_uv).r - 0.5;
         stage = vec4<f32>(col + vec3<f32>(grain * 0.022), 1.0);
+    }
+
+    // A scene may be bright behind the words: a soft shade without an edge keeps them readable.
+    if (overlay_mode && u.shade.z > 0.0) {
+        let soft = u.shade.w * 1.5;
+        let d = sd_round_box(px - u.shade.xy, u.shade.zw, u.shade.w * 0.5);
+        let k = clamp(1.0 - max(d, 0.0) / soft, 0.0, 1.0);
+        stage = vec4<f32>(0.0, 0.0, 0.0, k * k * (3.0 - 2.0 * k) * 0.46);
     }
 
     // Mixing towards opaque colours accumulates premultiplied RGBA. Additive glows
