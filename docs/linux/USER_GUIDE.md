@@ -20,6 +20,7 @@ wallpapers, see [Making wallpapers](MAKE_WALLPAPERS.md).
 | GNOME 47, 48, 49 | Accepted by the extension, not tested. |
 | KDE Plasma 6, Wayland | Experimental [Frame wallpaper plugin](#kde-plasma-6). |
 | Arch Linux, Hyprland | Experimental native layer-shell support. |
+| Fedora 44, GNOME 50.7, Wayland | The package installs, the app starts, a wallpaper plays and the packaged extension is active. KDE Plasma, YouTube download, start at login and uninstall were not tested there. |
 
 Setups with several displays were tested with virtual displays only, not with real monitors.
 
@@ -39,6 +40,35 @@ If no Arch package is attached to the release, use the [Arch package recipe](../
 to build it locally. The package installs the manager and wallpaper worker with their runtime
 dependencies. Launch **frame-rust** from the app menu or run `frame-rust` in a terminal.
 GNOME users follow the extension setup below.
+
+### Fedora
+
+Download `frame-rust-<version>-1.fc44.x86_64.rpm` and `SHA256SUMS-fedora.txt` from the same
+[GitHub release](https://github.com/aliumutidiz/frame-rust/releases) into an empty folder.
+If no Fedora package is attached to the release, [build it yourself](../linux.md#packaging).
+The package is built on Fedora 44 and its installation is tested on Fedora 44 and 45.
+Open a terminal in that folder and run the following.
+
+```sh
+sha256sum -c SHA256SUMS-fedora.txt && sudo dnf5 install ./frame-rust-*.x86_64.rpm
+```
+
+On GNOME, **log out and log back in**, then turn the extension on:
+
+```sh
+gnome-extensions enable frame-rust@zamiul-rashid.github.io
+```
+
+An extension copy in `~/.local/share/gnome-shell/extensions`, for example one installed by hand
+from a source checkout, takes priority over the packaged one. See
+[how to remove it](GNOME.md#uninstall).
+
+There is no package repository, so there are no automatic updates. To update, install the newer
+file with the same `sudo dnf5 install` command.
+
+Video codecs, with software decoding and only Fedora's own repositories: VP9, AV1 and 8-bit
+H.264 (through Cisco's `openh264` package) play; 10-bit H.264 and HEVC do not. RPM Fusion's
+packages are the usual way to get more codecs; we have not tested them.
 
 ### Debian and Ubuntu
 
@@ -87,14 +117,17 @@ Plasma draws desktop icons and widgets in the same window as the wallpaper. Fram
 Plasma wallpaper plugin so that icons stay visible and Plasma handles desktop clicks.
 
 1. Install the Qt 6 Wayland Compositor QML module including XdgShell. On Debian-based systems
-   the package is `qml6-module-qtwayland-compositor`. On Arch install `qt6-wayland`.
+   the package is `qml6-module-qtwayland-compositor`. On Arch install `qt6-wayland`, on Fedora
+   `qt6-qtwayland`.
    ```sh
    # Debian and Ubuntu
    sudo apt install qml6-module-qtwayland-compositor
    # Arch
    sudo pacman -S qt6-wayland
+   # Fedora
+   sudo dnf5 install qt6-qtwayland
    ```
-2. The Debian and Arch packages include the Frame plugin. For a source build, run this in the
+2. The Debian, Fedora and Arch packages include the Frame plugin. For a source build, run this in the
    repository root:
    ```sh
    kpackagetool6 --type Plasma/Wallpaper --install linux/plasma/io.github.frame_rust.wallpaper
@@ -394,6 +427,12 @@ You can turn the check off with **Check for updates automatically**.
 
    ```sh
    sudo pacman -R frame-rust-git
+   ```
+
+   Fedora
+
+   ```sh
+   sudo dnf5 remove frame-rust
    ```
 
    Debian and Ubuntu

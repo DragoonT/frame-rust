@@ -23,7 +23,7 @@ Without the extension the worker refuses to start (it would otherwise show up as
 
 ## Install the extension
 
-The `.deb` package already contains the extension. After installing it, log out and back in, then
+The `.deb`, Fedora and Arch packages already contain the extension. After installing one, log out and back in, then
 press **Enable** in the app's notice (or use `gnome-extensions enable` below). See the
 [user guide](USER_GUIDE.md#install).
 
@@ -157,7 +157,7 @@ cargo run -p frame-tools --release -- run-video path/to/picture.png --seconds 30
 
 ## Uninstall
 
-A packaged install is removed with `sudo apt remove frame-rust`. A copy installed by hand is in
+A packaged install is removed with `sudo apt remove frame-rust` (Fedora: `sudo dnf5 remove frame-rust`; Arch: `sudo pacman -R frame-rust-git`). A copy installed by hand is in
 your home folder and takes precedence over the package's copy. Remove a hand-installed copy with:
 
 ```bash

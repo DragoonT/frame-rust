@@ -19,15 +19,15 @@ all of it.
 | **The frame-rust GNOME extension is turned off.** | The extension is installed but off. This is normal after the first install. | Press **Enable** in the notice. |
 | **Log out and back in to finish setup.** | GNOME has not loaded the new extension yet. | Log out and back in. |
 | **All GNOME extensions are switched off...** | The master switch for extensions is off. | Open the **Extensions** app and turn extensions on. |
-| **Wallpapers need the frame-rust GNOME extension...** | The extension files are missing. | Install the `.deb` again, then log out and back in. |
+| **Wallpapers need the frame-rust GNOME extension...** | The extension files are missing. | Install the package again, then log out and back in. |
 | **...does not support this GNOME version.** | Your GNOME is older than 46 or newer than 51. | Look for a newer frame-rust release. |
 | **GNOME could not load the frame-rust extension...** | The extension failed. | Open the **Extensions** app for details, then log out and back in. |
 | **Wallpaper failed:** followed by a line about the GNOME extension | As above. The message says which case it is. | Do what the message says, for example press **Enable** in the notice. |
 | Terminal error that mentions `GNOME Shell extension is not ready` | As above, including a GNOME version the extension does not support. | See [GNOME.md](GNOME.md#troubleshooting). |
 | `Plasma wallpaper compositor did not respond during startup` | Frame tried the available plugin connections but could not reach a working display in time. | Check that **Frame** is selected on the target display in [Desktop and Wallpaper](USER_GUIDE.md#kde-plasma-6), then reapply the wallpaper. If the error persists, log out and back in. |
 | Wayland connection error when running under X11 | Frame needs a Wayland session. | Log in to a Wayland session. |
-| Worker error about `libmpv` | The video library is missing. | `sudo apt install libmpv2` |
-| Worker error `web wallpapers need the WebKit sandbox...` | The sandbox for web wallpapers cannot start. | `sudo apt install bubblewrap xdg-dbus-proxy`. Your system must also allow unprivileged user namespaces. |
+| Worker error about `libmpv` | The video library is missing. | Ubuntu: `sudo apt install libmpv2`. Fedora: `sudo dnf5 install mpv-libs`. |
+| Worker error `web wallpapers need the WebKit sandbox...` | The sandbox for web wallpapers cannot start. | `sudo apt install bubblewrap xdg-dbus-proxy` (Fedora: `sudo dnf5 install bubblewrap xdg-dbus-proxy`). Your system must also allow unprivileged user namespaces. |
 | Worker error `Application wallpapers are not supported...` | `.exe` wallpapers cannot run on Linux. | Choose another wallpaper. |
 | A wallpaper is gone from the library | Its file or folder was moved or deleted. frame-rust usually does not copy files. | Put it back, or add it again. |
 | A scene looks wrong or empty | Many Workshop scenes need the Wallpaper Engine assets. | Set **Settings**, **Library & System**, **Wallpaper Engine assets folder**. |
@@ -116,9 +116,13 @@ To test sound capture, play some music and run `frame-tools probe-audio --second
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| YouTube download or stream fails | `yt-dlp` is missing or too old. | `sudo apt install yt-dlp`, or get the current version with `pipx install yt-dlp`. |
+| YouTube download or stream fails | `yt-dlp` is missing or too old. | Ubuntu: `sudo apt install yt-dlp`. Fedora: `sudo dnf5 install yt-dlp`. Or get the current version with `pipx install yt-dlp`. |
 | A Wallsflow wallpaper has no download button | Wallsflow is browse only. | Download it on the site, then **Import** the file. |
 | A `.rar` file does not import | Not supported. | Unpack it yourself, then add the folder. |
+
+A "bot verification" error is YouTube refusing the connection. You can reproduce it outside the
+app with `yt-dlp -F <url>`. `yt-dlp` also wants a JavaScript runtime: it enables only Deno by
+default, and Fedora 44 does not package Deno.
 
 ## Logs and settings
 
@@ -152,7 +156,7 @@ wallpapers stay.
 Report at <https://github.com/aliumutidiz/frame-rust/issues>. Include:
 
 - Your Ubuntu (or other system) version and GNOME version (`gnome-shell --version`).
-- The frame-rust version (`dpkg -s frame-rust | grep Version`).
+- The frame-rust version (`dpkg -s frame-rust | grep Version`, or `rpm -q frame-rust` on Fedora).
 - Your graphics card, and the number and layout of your displays.
 - The wallpaper type, what you did, what you expected and what happened.
 - The relevant lines of the logs.
