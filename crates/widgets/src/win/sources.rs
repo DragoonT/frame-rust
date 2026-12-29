@@ -59,6 +59,7 @@ pub fn names(language: &str) -> Names {
     let locale = (!own).then_some(match first(language).as_str() {
         "tr" => "tr-TR",
         "es" => "es-ES",
+        "fr" => "fr-FR",
         "ru" => "ru-RU",
         "zh" => "zh-CN",
         "ar" => "ar-SA",
@@ -588,6 +589,7 @@ mod tests {
             ("en", "Monday", "December"),
             ("tr", "Pazartesi", "Aralık"),
             ("es", "lunes", "diciembre"),
+            ("fr", "lundi", "décembre"),
             ("ru", "понедельник", "декабрь"),
             ("zh-CN", "星期一", "十二月"),
         ] {
