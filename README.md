@@ -86,7 +86,16 @@ gh attestation verify <the file you downloaded> --repo aliumutidiz/frame-rust
 
 ### Linux (experimental)
 
-Newer than the Windows version, and expect rough edges. It is tested mostly on Ubuntu 26.04 with GNOME 50, and also runs on KDE Plasma 6, Arch and Hyprland. The release has a `.deb` and an Arch package; the [Linux guide](docs/linux/USER_GUIDE.md) has the steps for each desktop and what does not work there yet.
+Newer than the Windows version, and expect rough edges. It is tested mostly on Ubuntu 26.04 with GNOME 50, and also runs on KDE Plasma 6, Arch and Hyprland. Releases have a `.deb`, a Fedora `.rpm` and an Arch package; the [Linux guide](docs/linux/USER_GUIDE.md) has the steps for each desktop and what does not work there yet.
+
+On Fedora, install the downloaded `.rpm`, log out and in, then turn the GNOME extension on (GNOME only):
+
+```sh
+sudo dnf5 install ./frame-rust-<version>-1.fc44.x86_64.rpm
+gnome-extensions enable frame-rust@zamiul-rashid.github.io
+```
+
+There is no package repository, so there are no automatic updates: [install the newer file](docs/linux/USER_GUIDE.md#fedora) the same way. Remove it with `sudo dnf5 remove frame-rust`.
 
 ### macOS
 
@@ -114,7 +123,7 @@ Only for its scenes and the Steam Workshop: their stock shaders and your subscri
 
 Not every scene looks exactly as it does in Wallpaper Engine. Some effects, custom shaders and lighting cases differ, and 3D shadows and ambient occlusion are simplified. Live2D means Cubism 3 to 5. If a wallpaper looks wrong, [open an issue](https://github.com/aliumutidiz/frame-rust/issues) with its Workshop ID and a screenshot; most fixes started that way.
 
-The interface speaks English, Turkish, Spanish, Arabic, Persian, Russian and Simplified Chinese.
+The interface speaks English, Turkish, Spanish, French, Arabic, Persian, Russian and Simplified Chinese.
 
 ## The people behind it
 

@@ -211,3 +211,47 @@ jobs:
             dist/SHA256SUMS-arch.txt
           fail_on_unmatched_files: true
           prerelease: ${{ github.ref_name == 'v3.6.0' }}
+
+  build-fedora-release:
+    name: Build Fedora .rpm
+    needs: build-windows-release
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # add files to the release
+      id-token: write # sign the provenance attestation
+      attestations: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Check that the tag matches the workspace version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: linux/packaging/check-release-tag.sh "$TAG"
+
+      # The Fedora releases are set in linux/packaging/rpm/releases.sh.
+      - name: Build the .rpm
+        run: linux/packaging/build-rpm-in-container.sh --out dist
+
+      - name: Install, check and remove the .rpm on the supported Fedora releases
+        run: linux/packaging/test-rpm-in-containers.sh dist/frame-rust-*.x86_64.rpm
+
+      - name: Write checksums
+        working-directory: dist
+        run: sha256sum -- frame-rust-*.x86_64.rpm > SHA256SUMS-fedora.txt
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/frame-rust-*.x86_64.rpm
+
+      - name: Upload release assets to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/frame-rust-*.x86_64.rpm
+            dist/SHA256SUMS-fedora.txt
+          fail_on_unmatched_files: true
+          prerelease: ${{ github.ref_name == 'v3.6.0' }}

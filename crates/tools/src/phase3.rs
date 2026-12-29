@@ -596,7 +596,10 @@ fn run_web_event_loop(
     let sample_cursor = true;
     let mut last_cursor_sent: Option<(String, i32, i32, u8)> = None;
     let mut prev_lbutton_down = false;
-    let mut active_drag_monitor: Option<String> = None;
+    // The monitor a press went to, and where on it the pointer was last.
+    let mut active_drag_monitor: Option<(String, (i32, i32))> = None;
+    #[cfg(windows)]
+    let mut icon_hit = frame_desktop_host::icon_hit::IconHitTest::default();
     let mut was_all_paused = false;
     let mut did_post_load_trim = false;
 
@@ -769,15 +772,19 @@ fn run_web_event_loop(
             let pressed_down = cursor.over_desktop
                 && ((lbutton_down && !prev_lbutton_down)
                     || (!prev_lbutton_down && lbutton_pressed));
+            // A press on a desktop icon is Explorer's: the page would take the mouse from it, and
+            // the file could not be dragged (#320).
+            #[cfg(windows)]
+            let pressed_down =
+                pressed_down && !icon_hit.is_icon(cursor.screen_xy.0, cursor.screen_xy.1);
             let quick_tap = pressed_down && !lbutton_down;
-            let released_up = !lbutton_down && prev_lbutton_down;
 
             if pressed_down {
                 // Ensure Chromium's hover target is updated at the exact click coordinate before
                 // dispatching `mousePressed` (required by WebGL raycast/drag canvases like Elastic Man).
                 let _ =
                     view.forward_mouse_move_with_buttons(cursor.local_px.0, cursor.local_px.1, 0);
-                active_drag_monitor = Some(cursor.monitor_device.clone());
+                active_drag_monitor = Some((cursor.monitor_device.clone(), cursor.local_px));
                 let _ = view.forward_mouse_button(cursor.local_px.0, cursor.local_px.1, true);
                 repin_behind_icons = true;
                 if quick_tap {
@@ -786,7 +793,14 @@ fn run_web_event_loop(
                 }
             }
 
-            let buttons = u8::from(active_drag_monitor.is_some() && lbutton_down);
+            let dragged_here = match active_drag_monitor.as_mut() {
+                Some((monitor, at)) if *monitor == cursor.monitor_device => {
+                    *at = cursor.local_px;
+                    true
+                }
+                _ => false,
+            };
+            let buttons = u8::from(dragged_here && lbutton_down);
             let unchanged = last_cursor_sent.as_ref().is_some_and(|(m, x, y, b)| {
                 *x == cursor.local_px.0
                     && *y == cursor.local_px.1
@@ -801,6 +815,10 @@ fn run_web_event_loop(
                 );
                 if let Some((m, x, y, b)) = last_cursor_sent.as_mut() {
                     if m != &cursor.monitor_device {
+                        #[cfg(windows)]
+                        if let Some(left) = views.get(m) {
+                            left.forward_mouse_leave();
+                        }
                         m.clone_from(&cursor.monitor_device);
                     }
                     *x = cursor.local_px.0;
@@ -815,21 +833,15 @@ fn run_web_event_loop(
                     ));
                 }
             }
-
-            if released_up
-                && let Some(drag_mon) = active_drag_monitor.take()
-                && let Some(drag_view) = views.get(&drag_mon)
-                && !drag_view.is_paused()
-            {
-                let _ = drag_view.forward_mouse_button(cursor.local_px.0, cursor.local_px.1, false);
-            }
-            prev_lbutton_down = lbutton_down;
-        } else {
-            if !lbutton_down {
-                active_drag_monitor = None;
-            }
-            prev_lbutton_down = lbutton_down;
         }
+        // The page that got the press gets the release too, wherever the pointer is by now.
+        if !lbutton_down
+            && let Some((monitor, (x, y))) = active_drag_monitor.take()
+            && let Some(view) = views.get(&monitor)
+        {
+            let _ = view.forward_mouse_button(x, y, false);
+        }
+        prev_lbutton_down = lbutton_down;
         // The wheel is listened for only while the pointer is over the wallpaper.
         #[cfg(windows)]
         host.capture_wheel(over_desktop);

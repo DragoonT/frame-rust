@@ -23,7 +23,7 @@ Without the extension the worker refuses to start (it would otherwise show up as
 
 ## Install the extension
 
-The `.deb` package already contains the extension. After installing it, log out and back in, then
+The `.deb`, Fedora and Arch packages already contain the extension. After installing one, log out and back in, then
 press **Enable** in the app's notice (or use `gnome-extensions enable` below). See the
 [user guide](USER_GUIDE.md#install).
 
@@ -157,7 +157,7 @@ cargo run -p frame-tools --release -- run-video path/to/picture.png --seconds 30
 
 ## Uninstall
 
-A packaged install is removed with `sudo apt remove frame-rust`. A copy installed by hand is in
+A packaged install is removed with `sudo apt remove frame-rust` (Fedora: `sudo dnf5 remove frame-rust`; Arch: `sudo pacman -R frame-rust-git`). A copy installed by hand is in
 your home folder and takes precedence over the package's copy. Remove a hand-installed copy with:
 
 ```bash
@@ -188,7 +188,9 @@ Log out and in to unload it from a running session.
   on a shell internal (`Main.layoutManager._backgroundGroup`) that may change.
 - While a wallpaper is adopted, the extension inhibits unredirection (direct scan-out), because
   Mutter would otherwise not paint the top bar and dock over a wallpaper that is alone on its
-  monitor. The inhibition is released while any monitor is fullscreen, so games keep scan-out.
+  monitor. The inhibition is released while every monitor with a wallpaper is fullscreen, so games
+  keep scan-out there. The switch covers the whole compositor: a fullscreen game gets no scan-out
+  while another monitor shows a wallpaper.
 - **GNOME 46:** `Meta.Window.set_type` does not exist, so the extension fakes `skip_taskbar` and
   filters the app list instead. The wallpaper is still hidden from Alt-Tab, the overview and the
   dash (verified in the headless 46 shell), but the window is constrained to the work area: it is

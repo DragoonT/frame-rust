@@ -26,8 +26,8 @@
 //  * Otherwise (GNOME 46): fake `skip_taskbar` and filter the window's app out of
 //    `Shell.AppSystem.get_running`.
 //
-// While a wallpaper is adopted and nothing is fullscreen, unredirection is inhibited: Mutter
-// would otherwise scan the wallpaper out directly and not paint the top bar and dock.
+// While an adopted wallpaper is on a monitor that is not fullscreen, unredirection is inhibited:
+// Mutter would otherwise scan the wallpaper out directly and not paint the top bar and dock.
 //
 // Written from the GNOME Shell / Mutter / Clutter API documentation. No subprocesses, no
 // unsafe mode, no eval.
@@ -655,10 +655,15 @@ export default class FrameRustWallpaper extends Extension {
         // (`priv->is_ready`) and then warns on every later move. Older versions have no
         // `configure` signal and place it at once. A window with a size is past that point.
         st.ready = !hasSignal(w, 'configure') || w.get_frame_rect().width > 0;
+        // A move can change the wallpaper's monitor, and with it the unredirect inhibition.
+        const moved = () => {
+            this._place(st);
+            this._syncUnredirect();
+        };
         if (!st.ready) {
             st.ids.push(w.connect('shown', () => {
                 st.ready = true;
-                this._place(st);
+                moved();
             }));
         }
 
@@ -677,8 +682,8 @@ export default class FrameRustWallpaper extends Extension {
         } else {
             console.warn('frame-rust: background group unavailable, wallpaper stays in the window stack');
         }
-        st.ids.push(w.connect('size-changed', () => this._place(st)));
-        st.ids.push(w.connect('position-changed', () => this._place(st)));
+        st.ids.push(w.connect('size-changed', moved));
+        st.ids.push(w.connect('position-changed', moved));
 
         // A DESKTOP-type window takes focus on map; give it back right away.
         if (w.has_focus())
@@ -751,14 +756,18 @@ export default class FrameRustWallpaper extends Extension {
     // ---------------------------------------------------------------- unredirect
 
     // A monitor-sized wallpaper alone on its monitor is a direct scan-out candidate: Mutter then
-    // does not paint the stage, and the top bar and dock vanish. Hold an inhibition while a
-    // wallpaper is adopted, but not while a monitor is fullscreen, so games keep direct scan-out.
-    // Idempotent: called after every change of the adopted windows or of the fullscreen state.
+    // does not paint the stage, and the top bar and dock vanish. Hold an inhibition while an
+    // adopted wallpaper is on a monitor that is not fullscreen. Mutter's switch covers the whole
+    // compositor, so a fullscreen game also loses direct scan-out while another wallpaper monitor
+    // is free. A wallpaper on no known monitor counts as free.
+    // Idempotent: called after every change of the adopted windows, their monitors or the
+    // fullscreen state.
     _syncUnredirect() {
-        let fullscreen = false;
-        for (let i = 0; i < global.display.get_n_monitors(); i++)
-            fullscreen ||= global.display.get_monitor_in_fullscreen(i);
-        this._setUnredirectInhibited(!fullscreen && this._adoptedStates().length > 0);
+        const count = global.display.get_n_monitors();
+        this._setUnredirectInhibited(this._adoptedStates().some(({w}) => {
+            const index = w.get_monitor();
+            return index < 0 || index >= count || !global.display.get_monitor_in_fullscreen(index);
+        }));
     }
 
     // Mutter counts these calls and other extensions hold their own inhibitions, so ours is

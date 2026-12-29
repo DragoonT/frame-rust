@@ -2,7 +2,7 @@
   "use strict";
 
   const DEFAULT_LANGUAGE = "en";
-  const SUPPORTED_LANGUAGES = new Set(["en", "zh-CN", "tr", "es", "ar", "fa", "ru"]);
+  const SUPPORTED_LANGUAGES = new Set(["en", "zh-CN", "tr", "es", "ar", "fa", "fr", "ru"]);
   const RTL_LANGUAGES = new Set(["ar", "fa"]);
   const i18n = {
     language: DEFAULT_LANGUAGE,
@@ -3275,7 +3275,8 @@
     subBtn.disabled = false;
     browserBtn.hidden = false;
     browserBtn.textContent = t("workshop.browser", "Browser");
-    if (dlBtn) dlBtn.hidden = !state.weInstalled;
+    // The queue is of use only once Steam was asked for the wallpaper (#324).
+    if (dlBtn) dlBtn.hidden = item.installed || !workshopAsked.has(item.id);
     if (item.installed) {
       subBtn.textContent = t("workshop.applyInstalled", "Apply Installed Wallpaper");
       hint.textContent = t("workshop.hintInstalled", "Already downloaded in your local Steam Workshop library.");
@@ -3288,6 +3289,7 @@
     }
   }
 
+  const workshopAsked = new Set();
   function triggerWorkshopPrimaryAction(item) {
     if (!item) return;
     if (item.installed) {
@@ -3304,6 +3306,9 @@
       }
     }
     post({ cmd: "openSteamWorkshop", id: item.id });
+    if (state.weInstalled) workshopAsked.add(item.id);
+    const queue = document.getElementById("ws-btn-steam-downloads");
+    if (queue && item.id === state.workshop.selectedId) queue.hidden = !workshopAsked.has(item.id);
   }
 
   function wallpaperDeleteActionMeta(wp) {

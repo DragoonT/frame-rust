@@ -667,6 +667,11 @@ impl WebWallpaperView {
                 return Ok(());
             }
         }
+        // Through the browser's own input, so that what is under the pointer hears of it coming and
+        // going, and `:hover` applies (#248). A drag goes on as the press began, below.
+        if buttons == 0 && self.send_mouse_event("mouseMoved", local_x, local_y, "") {
+            return Ok(());
+        }
         let js = format!(
             "window.__frameBridge && window.__frameBridge.dispatchMouseMove({local_x}, {local_y}, {buttons});"
         );
@@ -680,14 +685,26 @@ impl WebWallpaperView {
     /// Chromium hands it on to the window under the pointer, which is the desktop. `x` and `y` are
     /// physical pixels on the monitor; `delta` is 120 per notch, positive away from the user.
     pub fn forward_mouse_wheel(&self, x: i32, y: i32, delta: i32) {
-        // The protocol counts in CSS pixels, and a positive `deltaY` scrolls down.
-        let css = |physical: i32| physical as f32 / self.dpi_scale;
-        let message = format!(
-            r#"{{"type":"mouseWheel","x":{},"y":{},"deltaX":0,"deltaY":{}}}"#,
-            css(x),
-            css(y),
-            -delta
+        // A positive `deltaY` scrolls down.
+        self.send_mouse_event(
+            "mouseWheel",
+            x,
+            y,
+            &format!(r#","deltaX":0,"deltaY":{}"#, -delta),
         );
+    }
+
+    /// Tells the page that the pointer has left it, for another monitor.
+    pub fn forward_mouse_leave(&self) {
+        self.send_mouse_event("mouseMoved", -1, -1, "");
+    }
+
+    /// Hands a mouse event to the browser's input pipeline. `x` and `y` are physical pixels on the
+    /// monitor, `more` is further JSON of the message. `false` if it was not taken.
+    fn send_mouse_event(&self, kind: &str, x: i32, y: i32, more: &str) -> bool {
+        // The protocol counts in CSS pixels.
+        let css = |physical: i32| physical as f32 / self.dpi_scale;
+        let message = format!(r#"{{"type":"{kind}","x":{},"y":{}{more}}}"#, css(x), css(y));
         let method = HSTRING::from("Input.dispatchMouseEvent");
         let parameters = HSTRING::from(message);
         // SAFETY: both strings are NUL-terminated and live for the call, which copies them; no
@@ -700,8 +717,10 @@ impl WebWallpaperView {
             )
         };
         if let Err(err) = sent {
-            tracing::debug!(error = %err, "wheel not delivered to the page");
+            tracing::debug!(error = %err, kind, "mouse event not delivered to the page");
+            return false;
         }
+        true
     }
 
     /// Forwards a primary mouse button press or release (plus `click` on release) into the DOM.

@@ -524,7 +524,7 @@ fn yes() -> bool {
 pub struct AppSettings {
     /// Schema version for forward migrations.
     pub version: u32,
-    /// UI language code (`"auto"` on first launch, then `"en"`, `"zh-CN"`, `"tr"`, `"es"`, `"ar"`, `"fa"`, or `"ru"`).
+    /// UI language code (`"auto"` on first launch, then `"en"`, `"zh-CN"`, `"tr"`, `"es"`, `"ar"`, `"fa"`, `"fr"`, or `"ru"`).
     pub language: String,
     /// Quality preset identifier (`"low"`, `"medium"`, `"high"`, `"ultra"`, or `"custom"`).
     pub quality_preset: String,
@@ -1236,6 +1236,7 @@ impl AppSettings {
             value if value.split(['-', '_']).next() == Some("es") => "es".to_string(),
             "ar" | "ar-sa" | "ar_sa" | "ar-eg" => "ar".to_string(),
             value if value.split(['-', '_']).next() == Some("fa") => "fa".to_string(),
+            value if value.split(['-', '_']).next() == Some("fr") => "fr".to_string(),
             "ru" | "ru-ru" | "ru_ru" => "ru".to_string(),
             _ => "en".to_string(),
         };
@@ -1708,6 +1709,18 @@ mod tests {
             };
             russian.sanitize();
             assert_eq!(russian.language, "ru");
+        }
+
+        for language in ["fr", "fr-FR", "fr_CH", "fr-CA"] {
+            let mut french = AppSettings {
+                language: language.to_string(),
+                ..AppSettings::default()
+            };
+            french.sanitize();
+            assert_eq!(french.language, "fr");
+            let roundtrip: AppSettings =
+                serde_json::from_str(&french.to_pretty_json().unwrap()).unwrap();
+            assert_eq!(roundtrip.language, "fr");
         }
 
         for language in ["es", "es-ES", "es_CO", "es-MX"] {

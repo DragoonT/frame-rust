@@ -1442,7 +1442,7 @@ fn camera_object_look_at(origin: [f32; 3], angles: [f32; 3]) -> ([f32; 3], [f32;
     (origin, center, up)
 }
 
-/// Part of a layer's quad, as triangles.
+/// Part of a layer's quad, or the larger area an effect draws on, as triangles.
 #[derive(Clone)]
 struct QuadRegion {
     vertices: wgpu::Buffer,
@@ -2160,7 +2160,8 @@ struct CompiledPass {
     /// How far from each pixel it may read the image of the layer, as a fraction of its size.
     /// `None` if it is not known.
     reach: Option<f32>,
-    /// The part of the layer's quad to draw, if the rest never shows.
+    /// What to draw instead of the layer's quad: the part of it that shows, or the larger area that
+    /// the corner points of an effect span.
     region: Option<QuadRegion>,
 }
 
@@ -2312,6 +2313,8 @@ struct LayerScripts {
     visible: Option<ScriptedBool>,
     alpha: Option<ScriptedF32>,
     color: Option<ScriptedVec3>,
+    /// `instanceoverride.colorn` of a particle layer.
+    particle_color: Option<ScriptedVec3>,
     origin: Option<ScriptedVec3>,
     scale: Option<ScriptedVec3>,
     angles: Option<ScriptedVec3>,
@@ -5281,6 +5284,17 @@ impl SceneRenderer {
                     &mut stats,
                 );
 
+                // Rays may leave the quad they belong to: draw as far as their corner points.
+                let mut effect_draws = eff_passes.iter_mut().filter(|pass| pass.is_effect);
+                if is_procedural_quad
+                    && has_directdraw_effect
+                    && let (Some(pass), None) = (effect_draws.next(), effect_draws.next())
+                    && matches!(pass.target, PassTarget::SceneOutput)
+                    && let Some(vertices) = quad_over_corner_points(&layer_quads[1], pass)
+                {
+                    pass.region = Some(quad_region(gpu, &vertices));
+                }
+
                 if !eff_passes.is_empty() {
                     if eff_passes
                         .last()
@@ -7421,6 +7435,11 @@ impl SceneRenderer {
                         s.current.set(v);
                         pn.alpha.set(v);
                     }
+                    if let Some(s) = &pn.scripts.particle_color {
+                        let v = se.update_vec3(s.handle, s.current.get());
+                        s.current.set(v);
+                        pn.layer.set_color_override(v);
+                    }
                     if let Some(s) = &pn.scripts.color {
                         let v = se.update_vec3(s.handle, pn.color.get());
                         s.current.set(v);
@@ -8455,6 +8474,12 @@ impl SceneRenderer {
                                         .set_index_buffer(pib.slice(..), wgpu::IndexFormat::Uint16);
                                     rpass.draw_indexed(0..layer.puppet_index_count, 0, 0..1);
                                 }
+                            }
+                            PassGeometry::LayerQuad | PassGeometry::LayerQuadUnpadded
+                                if let Some(region) = &pass.region =>
+                            {
+                                rpass.set_vertex_buffer(0, region.vertices.slice(..));
+                                rpass.draw(0..region.count, 0..1);
                             }
                             PassGeometry::LayerQuad | PassGeometry::LocalComposeCapture => {
                                 rpass.set_vertex_buffer(0, layer.vertex_buffer.slice(..));
@@ -11062,6 +11087,38 @@ fn compile_layer_scripts(
                 out.alpha = Some(ScriptedF32 {
                     handle,
                     current: Cell::new(init_f),
+                });
+                stats.scripts_loaded += 1;
+            }
+            Err(err) => tracing::warn!("{err}"),
+        }
+    }
+
+    if let Some(raw) = obj
+        .instanceoverride
+        .as_ref()
+        .and_then(|ov| ov.get("colorn").or_else(|| ov.get("color")))
+        && let Some(src) = raw.get("script").and_then(Value::as_str)
+        && let Some(se) = ensure_script_engine(engine, canvas_size, user_props, all_objects)
+    {
+        let [r, g, b, _] = json_value_to_vec4(raw.get("value").unwrap_or(&Value::Null));
+        match se.compile_property_of(
+            layer_target(obj, "instanceoverride.colorn"),
+            &format!("{}.instanceoverride.colorn", obj.name),
+            src,
+            raw.get("scriptproperties"),
+            user_props,
+            &ScriptValue::Vec3([r, g, b]),
+            &layer_info,
+        ) {
+            Ok((handle, init_val)) => {
+                let init_v = match init_val {
+                    ScriptValue::Vec3(v) => v,
+                    _ => [r, g, b],
+                };
+                out.particle_color = Some(ScriptedVec3 {
+                    handle,
+                    current: Cell::new(init_v),
                 });
                 stats.scripts_loaded += 1;
             }
@@ -15230,6 +15287,51 @@ fn build_ndc_quad() -> [SceneVertex; 6] {
     build_quad_from_bounds(-1.0, 1.0, -1.0, 1.0, [1.0, 1.0])
 }
 
+/// `quad`, which has UVs from 0 to 1, enlarged to cover the corner points (`point0` to `point3`) of
+/// an effect that draws by itself. `None` if they are all inside it.
+fn quad_over_corner_points(
+    quad: &[SceneVertex; 6],
+    pass: &CompiledPass,
+) -> Option<[SceneVertex; 6]> {
+    let (mut min, mut max) = ([0.0_f32; 2], [1.0_f32; 2]);
+    for uniform in &pass.vs_uniforms.uniforms {
+        let Some(key @ ("point0" | "point1" | "point2" | "point3")) =
+            uniform.material_key.as_deref()
+        else {
+            continue;
+        };
+        let value = pass.constants.get(key).or(uniform.default_value.as_ref());
+        let [x, y, ..] = json_value_to_vec4(value?);
+        for (axis, at) in [x, y].into_iter().enumerate() {
+            min[axis] = min[axis].min(at);
+            max[axis] = max[axis].max(at);
+        }
+    }
+    if min == [0.0; 2] && max == [1.0; 2] {
+        return None;
+    }
+    let [top_left, _, bottom_right, ..] = quad;
+    Some(quad.map(|vertex| {
+        let uv: [f32; 2] = std::array::from_fn(|axis| {
+            if vertex.uv[axis] < 0.5 {
+                min[axis]
+            } else {
+                max[axis]
+            }
+        });
+        let [x, y] = std::array::from_fn(|axis| {
+            let (from, to) = (top_left.pos[axis], bottom_right.pos[axis]);
+            from + (to - from) * uv[axis]
+        });
+        SceneVertex {
+            pos: [x, y, vertex.pos[2]],
+            uv,
+            uv4: [uv[0], uv[1], uv[0], uv[1]],
+            ..vertex
+        }
+    }))
+}
+
 /// Maps Wallpaper Engine's scene object `colorBlendMode` integer (matching `common_blending.h`)
 /// to a hardware blend mode override when non-Normal.
 fn effective_we_blending(
@@ -17135,6 +17237,95 @@ void main() {
             for x in [12, 52] {
                 let color = color_at(&rgba, x, 32);
                 assert!(is_near(color, [0; 3]), "{color:?} at {x}");
+            }
+        }
+    }
+
+    #[test]
+    fn rays_are_drawn_as_far_as_their_corner_points() {
+        // Workshop 3295315799: the rays start in a corner of a canvas wider than it is high, outside
+        // of the square quad they belong to.
+        let gpu = headless_gpu();
+        let vert = br#"
+uniform mat4 g_ModelViewProjectionMatrix;
+uniform vec2 g_Point0; // {"material":"point0","default":"0.25 0.25"}
+uniform vec2 g_Point1; // {"material":"point1","default":"0.75 0.25"}
+uniform vec2 g_Point3; // {"material":"point3","default":"0.25 0.75"}
+attribute vec3 a_Position;
+attribute vec2 a_TexCoord;
+varying vec2 v_Ray;
+void main() {
+    gl_Position = mul(vec4(a_Position, 1.0), g_ModelViewProjectionMatrix);
+    v_Ray = (a_TexCoord - g_Point0) / vec2(g_Point1.x - g_Point0.x, g_Point3.y - g_Point0.y);
+}
+"#;
+        let frag = br#"
+varying vec2 v_Ray;
+void main() {
+    vec2 inside = step(vec2(0.0, 0.0), v_Ray) * step(v_Ray, vec2(1.0, 1.0));
+    gl_FragColor = vec4(1.0, 1.0, 1.0, inside.x * inside.y);
+}
+"#;
+        // The quad covers x 32..96 of the 128 by 64 canvas.
+        let outside = r#""point0": "0.75 0", "point1": "1.25 0", "point3": "0.75 0.5""#;
+        for (points, lit, dark) in [
+            (
+                outside,
+                [(82, 4), (94, 28), (98, 4), (110, 28)],
+                [(78, 4), (114, 4), (98, 36)],
+            ),
+            (
+                "",
+                [(50, 18), (78, 18), (50, 46), (78, 46)],
+                [(44, 32), (84, 32), (100, 32)],
+            ),
+        ] {
+            let scene = format!(
+                r#"{{
+                    "general": {{
+                        "orthogonalprojection": {{ "width": 128, "height": 64 }},
+                        "clearcolor": "0 0 0"
+                    }},
+                    "objects": [{{ "name": "Rays", "shape": "quad", "origin": "64 32 0",
+                        "effects": [{{ "file": "effects/rays/effect.json", "passes": [{{
+                            "combos": {{ "DIRECTDRAW": 1 }},
+                            "constantshadervalues": {{ {points} }}
+                        }}] }}] }}]
+                }}"#
+            );
+            let renderer = load_test_scene(
+                &gpu,
+                &[
+                    ("scene.json", scene.as_bytes()),
+                    (
+                        "effects/rays/effect.json",
+                        br#"{"passes":[{"material":"materials/rays.json"}]}"#,
+                    ),
+                    (
+                        "materials/rays.json",
+                        br#"{"passes":[{"shader":"effects/rays"}]}"#,
+                    ),
+                    ("shaders/effects/rays.vert", vert),
+                    ("shaders/effects/rays.frag", frag),
+                ],
+            );
+            assert_eq!(renderer.report().effects_loaded, 1);
+            let rgba = renderer
+                .render_to_rgba(&gpu, 128, 64, 0.0, None)
+                .expect("frame");
+            for (x, y) in lit {
+                assert_eq!(
+                    rgba[(y * 128 + x) * 4],
+                    255,
+                    "lit at {x},{y} with [{points}]"
+                );
+            }
+            for (x, y) in dark {
+                assert_eq!(
+                    rgba[(y * 128 + x) * 4],
+                    0,
+                    "dark at {x},{y} with [{points}]"
+                );
             }
         }
     }
