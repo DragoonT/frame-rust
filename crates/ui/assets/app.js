@@ -2582,7 +2582,7 @@
           ["__pause__", t("settings.hotkey.pause", "Pause / Resume wallpaper")],
           ["__mute__", t("settings.hotkey.mute", "Mute / Unmute wallpaper audio")],
           ["__all__", t("settings.playlists.allWallpapers", "All Wallpapers")],
-          ...state.playlistsDraft.map((p) => [p.id, p.name]),
+          ...[...state.playlistsDraft, ...state.folders].map((p) => [p.id, p.name]),
         ],
         shortcut.playlistId || "",
         t("settings.shortcutAction", "What it does"),
@@ -3388,9 +3388,19 @@
           itemBtn.textContent = `${inPl ? "✓ " : "+ "}${pl.name}`;
           plWrap.appendChild(itemBtn);
         }
-      } else {
-        plWrap.hidden = true;
       }
+      plWrap.hidden = false;
+      if (!state.playlistsDraft.length) {
+        const hdr = document.createElement("div");
+        hdr.className = "ctx-playlists-label";
+        hdr.textContent = t("ctx.playlists", "Playlists");
+        plWrap.appendChild(hdr);
+      }
+      const newBtn = document.createElement("button");
+      newBtn.className = "ctx-item";
+      newBtn.dataset.action = "newPlaylist";
+      newBtn.textContent = `+ ${t("playlists.new", "New playlist")}\u2026`;
+      plWrap.appendChild(newBtn);
     }
 
     const folderWrap = document.getElementById("ctx-folders-wrap");
@@ -4046,11 +4056,8 @@
     optAll.textContent = t("settings.playlists.allWallpapers", "All Wallpapers (or Favorites fallback)");
     plSel.appendChild(optAll);
 
-    for (const pl of state.playlistsDraft) {
-      const opt = document.createElement("option");
-      opt.value = pl.id;
-      opt.textContent = `${pl.name} (${(pl.items || []).length})`;
-      plSel.appendChild(opt);
+    for (const list of [...state.playlistsDraft, ...state.folders]) {
+      plSel.appendChild(new Option(`${list.name} (${(list.items || []).length})`, list.id));
     }
     plSel.value = curPlaylist;
 
@@ -4188,7 +4195,7 @@
 
   // These controls save as soon as they change, so they always show the saved value.
   const INSTANT_SETTINGS = [
-    "set-start-windows", "set-active-playlist", "set-playlist-interval", "set-playlist-fav",
+    "set-start-windows", "set-playlist-interval",
     "set-playlist-shuffle", "set-playlist-on-start",
   ];
 
@@ -4298,7 +4305,6 @@
     const hotkeysEl = document.getElementById("set-global-hotkeys");
     if (hotkeysEl) hotkeysEl.checked = state.settings.globalHotkeysEnabled !== false;
     fillRotationTimes(document.getElementById("set-playlist-interval"), String(state.settings.playlistIntervalMinutes || 0));
-    document.getElementById("set-playlist-fav").checked = Boolean(state.settings.playlistFavoritesOnly);
     document.getElementById("set-playlist-shuffle").checked = Boolean(state.settings.playlistShuffle);
     document.getElementById("set-playlist-on-start").checked = Boolean(state.settings.playlistChangeOnStart);
     const volInp = document.getElementById("set-volume");
@@ -4471,6 +4477,8 @@
     if (modal.hidden === !open) return;
     if (open) {
       closeContextMenu();
+      pl.open = null;
+      pl.timeChosen = false;
       renderPlaylistsManager();
     }
     modal.hidden = !open;
@@ -4483,7 +4491,6 @@
       playlists: state.playlistsDraft,
       active_playlist_id: state.activePlaylistIdDraft,
       interval_minutes: Number(document.getElementById("set-playlist-interval").value) || 0,
-      favorites_only: document.getElementById("set-playlist-fav").checked,
       shuffle: document.getElementById("set-playlist-shuffle").checked,
       change_on_start: document.getElementById("set-playlist-on-start").checked,
     });
@@ -4510,7 +4517,7 @@
       return t("settings.oledCare.off", "The playlist of this display is set to Off, so its wallpaper stays");
     }
     const id = own || state.activePlaylistIdDraft;
-    const playlist = id !== "__all__" && state.playlistsDraft.find((p) => p.id === id);
+    const playlist = id !== "__all__" && wallpaperList(id);
     if (playlist && (playlist.items || []).length < 2) {
       return t("settings.oledCare.few", "\"{name}\" needs at least two wallpapers", { name: playlist.name });
     }
@@ -4560,90 +4567,399 @@
     }
   }
 
-  function renderPlaylistsManager() {
-    renderOledCare();
-    const sel = document.getElementById("set-active-playlist");
-    const list = document.getElementById("playlists-list");
-    if (!sel || !list) return;
-    sel.innerHTML = "";
-    const defOpt = document.createElement("option");
-    defOpt.value = "";
-    defOpt.textContent = t("settings.playlists.allWallpapers", "All Wallpapers (or Favorites fallback)");
-    sel.appendChild(defOpt);
-    for (const pl of state.playlistsDraft) {
-      const opt = document.createElement("option");
-      opt.value = pl.id;
-      opt.textContent = `${pl.name} (${(pl.items || []).length})`;
-      sel.appendChild(opt);
-    }
-    sel.value = state.activePlaylistIdDraft || "";
+  /** The playlist or library folder with this id. */
+  const wallpaperList = (id) => state.playlistsDraft.find((p) => p.id === id) || state.folders.find((f) => f.id === id);
 
-    list.innerHTML = "";
-    if (state.playlistsDraft.length === 0) {
-      const li = document.createElement("li");
-      li.className = "dir-empty";
-      li.textContent = t("settings.playlists.empty", "No custom playlists yet. Create one above, then right-click any wallpaper to add it.");
-      list.appendChild(li);
-      renderPerDisplayPlaylists();
+  const PL_ALL = "__all__";
+  const PL_FAVORITES = "__favorites__";
+  // `open` is the list being looked at, `adding` that wallpapers are being picked for it.
+  const pl = { open: null, adding: false, renaming: false, query: "", timeChosen: false };
+
+  /** The wallpapers of a list that are in the library, in its order. */
+  function listWallpapers(id) {
+    if (id === PL_ALL) return state.library;
+    if (id === PL_FAVORITES) return state.library.filter((w) => w.isFavorite);
+    const byKey = new Map(state.library.map((w) => [w.normKey, w]));
+    return ((wallpaperList(id) || {}).items || []).map((key) => byKey.get(key)).filter(Boolean);
+  }
+
+  function listName(id) {
+    if (id === PL_ALL) return t("settings.playlists.allWallpapers", "All Wallpapers");
+    if (id === PL_FAVORITES) return t("nav.favorites", "Favorites");
+    return (wallpaperList(id) || {}).name || "";
+  }
+
+  /** What a display goes through, and how often it changes. `null` for all without their own. */
+  function playingOn(device) {
+    const own = (device && (state.settings.monitorPlaylists || {})[device]) || {};
+    const everything = state.settings.playlistFavoritesOnly ? PL_FAVORITES : PL_ALL;
+    let id = own.playlistId || state.activePlaylistIdDraft || everything;
+    if (id === PL_ALL) id = everything;
+    const minutes = own.intervalMinutes != null ? own.intervalMinutes : state.settings.playlistIntervalMinutes || 0;
+    return { id, minutes: id === "__off__" ? 0 : minutes };
+  }
+
+  function everyMinutes(minutes) {
+    if (minutes === 60) return t("settings.rotate.60", "Every 1 hour");
+    return minutes % 60 === 0
+      ? t("settings.rotate.hours", "Every {count} hours", { count: minutes / 60 })
+      : t("settings.rotate.minutes", "Every {count} min", { count: minutes });
+  }
+
+  /** One sentence that says what will happen, or why nothing will. */
+  function playingSentence({ id, minutes }) {
+    if (id === "__off__" || !minutes) return t("playlists.nowOff", "The wallpaper changes only when you change it.");
+    const name = listName(id);
+    const count = listWallpapers(id).length;
+    if (count === 0) return t("playlists.nowEmpty", "\"{name}\" is empty, so the wallpaper does not change.", { name });
+    if (count === 1) return t("playlists.nowOne", "\"{name}\" has only one wallpaper, so nothing changes.", { name });
+    return t("playlists.nowPlaying", "\"{name}\" is playing. {every}.", { name, every: everyMinutes(minutes) });
+  }
+
+  const perMonitor = () => (state.monitors || []).length > 1
+    && String(state.settings.displayMode || "per_monitor").toLowerCase() === "per_monitor";
+
+  function savePlaylistItems() {
+    post({ cmd: "savePlaylists", playlists: state.playlistsDraft, active_playlist_id: state.activePlaylistIdDraft });
+  }
+
+  /** Saves the open list, which is a playlist or a folder. */
+  function saveOpenList() {
+    if (state.folders.some((f) => f.id === pl.open)) saveFolders(); else savePlaylistItems();
+    renderPlaylistsManager();
+  }
+
+  function openList(id) {
+    pl.open = id;
+    pl.adding = false;
+    pl.renaming = false;
+    pl.query = "";
+    renderPlaylistsManager();
+  }
+
+  /** Makes a playlist, of these wallpapers or to be filled now, and asks for its name. */
+  function newPlaylist(items) {
+    const taken = new Set(state.playlistsDraft.map((p) => p.name));
+    const base = t("playlists.newName", "My playlist");
+    let name = base;
+    for (let n = 2; taken.has(name); n += 1) name = `${base} ${n}`;
+    const id = `pl_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    state.playlistsDraft.push({ id, name, items });
+    savePlaylistItems();
+    pl.open = id;
+    pl.query = "";
+    pl.adding = items.length === 0;
+    pl.renaming = true;
+    renderPlaylistsManager();
+  }
+
+  function deleteOpenList() {
+    const list = wallpaperList(pl.open);
+    if (!list) return;
+    const folder = state.folders.includes(list);
+    const message = folder
+      ? t("folders.deleteConfirm", "Delete the folder \"{name}\"? Its wallpapers stay in your library.", { name: list.name })
+      : t("playlists.deleteConfirm", "Delete the playlist \"{name}\"? Its wallpapers stay in your library.", { name: list.name });
+    confirmDelete(message, () => {
+      if (folder) state.folders = state.folders.filter((f) => f.id !== list.id);
+      else state.playlistsDraft = state.playlistsDraft.filter((p) => p.id !== list.id);
+      if (state.activePlaylistIdDraft === list.id) state.activePlaylistIdDraft = null;
+      if (folder) saveFolders(); else savePlaylistItems();
+      openList(PL_ALL);
+    }, t("settings.playlists.delete", "Delete"));
+  }
+
+  function plButton(className, text, onClick) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = className;
+    button.textContent = text;
+    button.addEventListener("click", onClick);
+    return button;
+  }
+
+  function renderPlaylistNames() {
+    const nav = document.getElementById("pl-lists");
+    const playing = new Set((perMonitor() ? state.monitors.map((m) => m.deviceName) : [null])
+      .map(playingOn).filter((p) => p.minutes > 0).map((p) => p.id));
+    const entry = (id) => {
+      const button = plButton("pl-list", "", () => openList(id));
+      button.classList.toggle("is-open", pl.open === id);
+      button.setAttribute("aria-current", String(pl.open === id));
+      const name = document.createElement("span");
+      name.textContent = listName(id);
+      const count = document.createElement("small");
+      count.textContent = String(listWallpapers(id).length);
+      button.append(name, count);
+      if (playing.has(id)) {
+        button.classList.add("is-playing");
+        button.title = t("library.playing", "Playing");
+      }
+      return button;
+    };
+    const heading = (text) => {
+      const h = document.createElement("h3");
+      h.textContent = text;
+      return h;
+    };
+    nav.replaceChildren(entry(PL_ALL), entry(PL_FAVORITES), heading(t("settings.playlists", "Playlists")),
+      ...state.playlistsDraft.map((p) => entry(p.id)),
+      plButton("pl-list pl-new", `+ ${t("playlists.new", "New playlist")}`, () => newPlaylist([])));
+    if (state.folders.length) nav.append(heading(t("ctx.folders", "Folders")), ...state.folders.map((f) => entry(f.id)));
+  }
+
+  function renderPlaylistHead() {
+    const head = document.getElementById("pl-view-head");
+    const typing = head.querySelector("input");
+    // State arrives while a name is typed; what is in the field stays.
+    if (pl.renaming && typing && typing.dataset.list === pl.open) return;
+    const list = wallpaperList(pl.open);
+    head.replaceChildren();
+    if (pl.renaming && list) {
+      const field = document.createElement("input");
+      field.type = "text";
+      field.className = "win-input pl-name";
+      field.maxLength = 60;
+      field.value = list.name;
+      field.dataset.list = list.id;
+      field.setAttribute("aria-label", t("playlists.name", "Name"));
+      const done = (keep) => {
+        if (!pl.renaming) return;
+        pl.renaming = false;
+        const name = field.value.trim();
+        if (keep && name) wallpaperList(field.dataset.list).name = name;
+        field.dataset.list = "";
+        saveOpenList();
+      };
+      field.addEventListener("keydown", (e) => {
+        e.stopPropagation();
+        if (e.key === "Enter" || e.key === "Escape") done(e.key === "Enter");
+      });
+      field.addEventListener("blur", () => done(true));
+      head.append(field);
+      requestAnimationFrame(() => { field.focus(); field.select(); });
       return;
     }
-    state.playlistsDraft.forEach((pl, idx) => {
-      const li = document.createElement("li");
-      li.className = "dir-item";
-      const main = document.createElement("div");
-      main.className = "rule-item-main";
-      const title = document.createElement("strong");
-      title.textContent = pl.name;
-      const count = document.createElement("span");
-      count.className = "meta-chip";
-      const n = (pl.items || []).length;
-      count.textContent = n === 1
-        ? t("settings.playlists.countOne", "{count} wallpaper", { count: n })
-        : t("settings.playlists.countMany", "{count} wallpapers", { count: n });
-      main.appendChild(title);
-      main.appendChild(count);
-      if (state.activePlaylistIdDraft === pl.id) {
-        const act = document.createElement("span");
-        act.className = "meta-chip is-accent";
-        act.textContent = t("settings.playlists.active", "Active");
-        main.appendChild(act);
+    const name = document.createElement("h3");
+    name.textContent = listName(pl.open);
+    const n = listWallpapers(pl.open).length;
+    const count = document.createElement("span");
+    count.textContent = n === 1
+      ? t("settings.playlists.countOne", "{count} wallpaper", { count: n })
+      : t("settings.playlists.countMany", "{count} wallpapers", { count: n });
+    head.append(name, count);
+    if (!list) return;
+    const tools = document.createElement("div");
+    tools.className = "pl-tools";
+    tools.append(
+      plButton("win-btn btn-sm", t("playlists.rename", "Rename"), () => { pl.renaming = true; renderPlaylistHead(); }),
+      plButton("win-btn btn-sm", t("settings.playlists.delete", "Delete"), deleteOpenList),
+      plButton(pl.adding ? "win-btn-accent btn-sm" : "win-btn btn-sm",
+        pl.adding ? t("playlists.done", "Done") : `+ ${t("playlists.add", "Add wallpapers")}`,
+        () => { pl.adding = !pl.adding; pl.query = ""; renderPlaylistsManager(); }),
+    );
+    head.append(tools);
+  }
+
+  function renderPlaylistItems() {
+    const grid = document.getElementById("pl-items");
+    if (grid.querySelector(".is-dragged")) return;
+    const list = wallpaperList(pl.open);
+    const picking = Boolean(list && pl.adding);
+    const search = document.getElementById("pl-search");
+    search.hidden = !picking;
+    if (search.value !== pl.query) search.value = pl.query;
+    const chosen = new Set(list ? list.items : []);
+    const query = pl.query.trim().toLowerCase();
+    const shown = picking
+      ? state.library.filter((w) => !query || w.title.toLowerCase().includes(query))
+      : listWallpapers(pl.open);
+    // Drawn again only when it would look different, so that the place in it is kept.
+    const look = JSON.stringify([pl.open, picking, shown.map((w) => [w.normKey, w.title, chosen.has(w.normKey)]), state.language]);
+    if (grid.dataset.look === look) return;
+    const samePlace = grid.dataset.place === `${pl.open}|${picking}|${query}` ? grid.scrollTop : 0;
+    grid.dataset.look = look;
+    grid.dataset.place = `${pl.open}|${picking}|${query}`;
+    grid.classList.toggle("is-picking", picking);
+    grid.replaceChildren(...shown.map((w) => {
+      const tile = document.createElement(picking ? "button" : "div");
+      tile.className = "pl-item";
+      tile.dataset.key = w.normKey;
+      tile.title = w.title;
+      const url = w.previewThumbUrl || w.previewUrl;
+      if (url) {
+        const img = document.createElement("img");
+        img.loading = "lazy";
+        img.draggable = false;
+        img.alt = "";
+        img.src = url;
+        tile.append(img);
       }
-      const actions = document.createElement("div");
-      actions.className = "header-actions";
-      if (state.activePlaylistIdDraft !== pl.id) {
-        const useBtn = document.createElement("button");
-        useBtn.className = "win-btn btn-sm";
-        useBtn.textContent = t("settings.playlists.use", "Use");
-        useBtn.addEventListener("click", () => {
-          state.activePlaylistIdDraft = pl.id;
-          post({
-            cmd: "savePlaylists",
-            playlists: state.playlistsDraft,
-            active_playlist_id: state.activePlaylistIdDraft,
-          });
+      const name = document.createElement("span");
+      name.textContent = w.title;
+      tile.append(name);
+      if (picking) {
+        tile.type = "button";
+        const on = chosen.has(w.normKey);
+        tile.classList.toggle("is-chosen", on);
+        tile.setAttribute("aria-pressed", String(on));
+        tile.addEventListener("click", () => {
+          const now = wallpaperList(pl.open);
+          now.items = now.items.includes(w.normKey) ? now.items.filter((k) => k !== w.normKey) : [...now.items, w.normKey];
+          saveOpenList();
         });
-        actions.appendChild(useBtn);
+      } else if (list) {
+        tile.tabIndex = 0;
+        tile.classList.add("is-movable");
+        const remove = plButton("pl-remove", "\u00D7", () => {
+          const now = wallpaperList(pl.open);
+          now.items = now.items.filter((k) => k !== w.normKey);
+          saveOpenList();
+        });
+        remove.title = t("common.remove", "Remove");
+        remove.setAttribute("aria-label", `${t("common.remove", "Remove")}: ${w.title}`);
+        tile.append(remove);
       }
-      const delBtn = document.createElement("button");
-      delBtn.className = "win-btn btn-sm";
-      delBtn.textContent = t("settings.playlists.delete", "Delete");
-      delBtn.addEventListener("click", () => {
-        const removed = state.playlistsDraft.splice(idx, 1)[0];
-        if (removed && state.activePlaylistIdDraft === removed.id) {
-          state.activePlaylistIdDraft = null;
-        }
-        post({
-          cmd: "savePlaylists",
-          playlists: state.playlistsDraft,
-          active_playlist_id: state.activePlaylistIdDraft,
-        });
-      });
-      actions.appendChild(delBtn);
-      li.appendChild(main);
-      li.appendChild(actions);
-      list.appendChild(li);
+      return tile;
+    }));
+    if (!shown.length) {
+      const empty = document.createElement("div");
+      empty.className = "pl-empty";
+      const text = document.createElement("p");
+      text.textContent = picking ? t("playlists.noMatch", "No wallpaper by that name.")
+        : pl.open === PL_FAVORITES ? t("playlists.emptyFavorites", "Wallpapers you mark with the star appear here.")
+          : t("playlists.empty", "Nothing here yet.");
+      empty.append(text);
+      if (list && !picking) {
+        empty.append(plButton("win-btn-accent", t("playlists.add", "Add wallpapers"), () => { pl.adding = true; renderPlaylistsManager(); }));
+      }
+      grid.append(empty);
+    }
+    grid.scrollTop = samePlace;
+  }
+
+  /** Puts the wallpapers of the open list in the order their tiles have now. */
+  function keepTileOrder() {
+    const grid = document.getElementById("pl-items");
+    const list = wallpaperList(pl.open);
+    const order = [...grid.querySelectorAll(".pl-item")].map((el) => el.dataset.key);
+    const seen = new Set(order);
+    // Wallpapers that are not in the library now, such as on an unplugged drive, stay in the list.
+    list.items = [...order, ...list.items.filter((k) => !seen.has(k))];
+    grid.dataset.look = "";
+    saveOpenList();
+    // An order made by hand is meant to be kept to.
+    const shuffle = document.getElementById("set-playlist-shuffle");
+    if (shuffle.checked) {
+      shuffle.checked = false;
+      saveRotation();
+    }
+  }
+
+  function wirePlaylistItems() {
+    const grid = document.getElementById("pl-items");
+    let drag = null;
+    grid.addEventListener("pointerdown", (e) => {
+      const tile = e.target.closest(".pl-item.is-movable");
+      if (e.button === 0 && tile && !e.target.closest("button")) drag = { tile, x: e.clientX, y: e.clientY, moving: false };
     });
+    grid.addEventListener("pointermove", (e) => {
+      if (!drag) return;
+      if (!drag.moving) {
+        if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return;
+        drag.moving = true;
+        drag.tile.classList.add("is-dragged");
+        grid.setPointerCapture(e.pointerId);
+      }
+      const box = grid.getBoundingClientRect();
+      if (e.clientY < box.top + 36) grid.scrollTop -= 12;
+      else if (e.clientY > box.bottom - 36) grid.scrollTop += 12;
+      const over = document.elementFromPoint(e.clientX, e.clientY)?.closest(".pl-item");
+      if (!over || over === drag.tile || !grid.contains(over)) return;
+      const tiles = [...grid.children];
+      if (tiles.indexOf(over) > tiles.indexOf(drag.tile)) over.after(drag.tile); else over.before(drag.tile);
+    });
+    const end = () => {
+      if (!drag) return;
+      const { tile, moving } = drag;
+      drag = null;
+      tile.classList.remove("is-dragged");
+      if (moving) keepTileOrder();
+    };
+    grid.addEventListener("pointerup", end);
+    grid.addEventListener("pointercancel", end);
+    // The same without a mouse: Alt and an arrow key, or Delete.
+    grid.addEventListener("keydown", (e) => {
+      const tile = e.target.closest(".pl-item.is-movable");
+      if (!tile || e.target !== tile) return;
+      const rtl = document.documentElement.dir === "rtl";
+      const back = e.key === "ArrowUp" || e.key === (rtl ? "ArrowRight" : "ArrowLeft");
+      const forth = e.key === "ArrowDown" || e.key === (rtl ? "ArrowLeft" : "ArrowRight");
+      const beside = back ? tile.previousElementSibling : forth ? tile.nextElementSibling : null;
+      if (e.key === "Delete") {
+        e.preventDefault();
+        tile.querySelector(".pl-remove").click();
+      } else if (beside) {
+        e.preventDefault();
+        if (!e.altKey) { beside.focus(); return; }
+        if (back) beside.before(tile); else beside.after(tile);
+        const key = tile.dataset.key;
+        keepTileOrder();
+        grid.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus();
+      }
+    });
+    document.getElementById("pl-search").addEventListener("input", (e) => {
+      pl.query = e.target.value;
+      renderPlaylistItems();
+    });
+    document.getElementById("pl-play").addEventListener("click", () => {
+      const time = document.getElementById("set-playlist-interval");
+      // Playing a list means going through it: "Off" counts only when it was chosen just now.
+      if (time.value === "0" && !pl.timeChosen) fillRotationTimes(time, "15");
+      const own = wallpaperList(pl.open);
+      post({
+        cmd: "playPlaylist",
+        id: own ? pl.open : null,
+        favorites: pl.open === PL_FAVORITES,
+        monitor: document.getElementById("pl-display").value || null,
+        intervalMinutes: Number(time.value) || 0,
+      });
+      pl.adding = false;
+    });
+    document.getElementById("pl-display").addEventListener("change", renderPlaylistsManager);
+  }
+
+  function renderPlaylistsManager() {
+    renderOledCare();
+    if (!state.settings) return;
     renderPerDisplayPlaylists();
+    if (pl.open === null || !(pl.open === PL_ALL || pl.open === PL_FAVORITES || wallpaperList(pl.open))) {
+      const playing = playingOn(null).id;
+      pl.open = playing === "__off__" ? PL_ALL : playing;
+      pl.adding = false;
+      pl.renaming = false;
+    }
+    const displays = document.getElementById("pl-display");
+    const chosen = displays.value;
+    displays.hidden = !perMonitor();
+    displays.replaceChildren(new Option(t("settings.shortcutAllDisplays", "All displays"), ""),
+      ...(state.monitors || []).map((m) => new Option(m.label, m.deviceName)));
+    displays.value = !displays.hidden && [...displays.options].some((o) => o.value === chosen) ? chosen : "";
+
+    const now = document.getElementById("pl-now");
+    const own = perMonitor() && Object.keys(state.settings.monitorPlaylists || {}).length > 0;
+    now.textContent = own
+      ? state.monitors.map((m) => `${m.label}: ${playingSentence(playingOn(m.deviceName))}`).join("\n")
+      : playingSentence(playingOn(null));
+
+    const count = listWallpapers(pl.open).length;
+    document.getElementById("pl-play").disabled = count === 0;
+    const hint = document.getElementById("pl-hint");
+    hint.hidden = count !== 1;
+    hint.textContent = t("playlists.needTwo", "Add at least one more wallpaper, so that there is something to change to.");
+    renderPlaylistNames();
+    renderPlaylistHead();
+    renderPlaylistItems();
   }
 
   function syncFpsPresetButtons(fps) {
@@ -5092,6 +5408,9 @@
         toggleWallpaperInFolder(btn.dataset.folderId, chosen);
       } else if (action === "newFolder") {
         startFolderName("", chosen.map((w) => w.normKey));
+      } else if (action === "newPlaylist") {
+        setPlaylistsOpen(true);
+        newPlaylist(chosen.map((w) => w.normKey));
       } else if (action === "togglePlaylist") {
         const pid = btn.dataset.playlistId;
         if (pid) toggleWallpaperInPlaylist(pid, chosen);
@@ -5458,36 +5777,6 @@
       });
     });
 
-    const plNameInp = document.getElementById("playlist-new-name");
-    function createNamedPlaylist() {
-      const name = (plNameInp.value || "").trim();
-      if (!name) return;
-      const slug = `pl_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-      state.playlistsDraft.push({ id: slug, name, items: [] });
-      if (!state.activePlaylistIdDraft) state.activePlaylistIdDraft = slug;
-      plNameInp.value = "";
-      post({
-        cmd: "savePlaylists",
-        playlists: state.playlistsDraft,
-        active_playlist_id: state.activePlaylistIdDraft,
-      });
-    }
-    document.getElementById("btn-create-playlist").addEventListener("click", createNamedPlaylist);
-    plNameInp.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        createNamedPlaylist();
-      }
-    });
-    document.getElementById("set-active-playlist").addEventListener("change", (e) => {
-      state.activePlaylistIdDraft = e.target.value || null;
-      post({
-        cmd: "savePlaylists",
-        playlists: state.playlistsDraft,
-        active_playlist_id: state.activePlaylistIdDraft,
-      });
-    });
-
     document.getElementById("btn-insp-fav").addEventListener("click", () => {
       const wp = selectedWallpaper();
       if (wp) post({ cmd: "toggleFavorite", path: wp.path });
@@ -5764,7 +6053,6 @@
         sync_windows_lockscreen: Boolean(document.getElementById("set-sync-win-lockscreen") && document.getElementById("set-sync-win-lockscreen").checked),
         check_for_updates: document.getElementById("set-check-updates").checked,
         playlist_interval_minutes: Number(document.getElementById("set-playlist-interval").value) || 0,
-        playlist_favorites_only: document.getElementById("set-playlist-fav").checked,
         playlist_shuffle: document.getElementById("set-playlist-shuffle").checked,
         language: (document.getElementById("set-language") && document.getElementById("set-language").value) || (state.settings && state.settings.language) || "en",
         we_assets_override: weAssets.length > 0 ? weAssets : null,
@@ -5778,8 +6066,9 @@
     document.getElementById("playlists-modal").addEventListener("click", (e) => {
       if (e.target.id === "playlists-modal") setPlaylistsOpen(false);
     });
-    onRotationTime(document.getElementById("set-playlist-interval"), saveRotation);
-    for (const id of ["set-playlist-fav", "set-playlist-shuffle", "set-playlist-on-start"]) {
+    onRotationTime(document.getElementById("set-playlist-interval"), () => { pl.timeChosen = true; saveRotation(); });
+    wirePlaylistItems();
+    for (const id of ["set-playlist-shuffle", "set-playlist-on-start"]) {
       document.getElementById(id).addEventListener("change", saveRotation);
     }
     for (const id of ["oled-enabled", "oled-max-minutes"]) {

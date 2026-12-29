@@ -1188,6 +1188,15 @@ impl AppSettings {
         count
     }
 
+    /// The playlist or library folder with this id: either can be rotated through.
+    #[must_use]
+    pub fn wallpaper_list(&self, id: &str) -> Option<&NamedPlaylist> {
+        self.playlists
+            .iter()
+            .chain(&self.library_folders)
+            .find(|list| list.id == id)
+    }
+
     /// Sets or clears a per-display playlist and interval override (#78).
     pub fn set_monitor_playlist(
         &mut self,
@@ -1206,7 +1215,7 @@ impl AppSettings {
         if let Some(ref pid) = config.playlist_id
             && pid != MONITOR_PLAYLIST_OFF
             && pid != MONITOR_PLAYLIST_ALL
-            && !self.playlists.iter().any(|p| &p.id == pid)
+            && self.wallpaper_list(pid).is_none()
         {
             config.playlist_id = None;
         }
@@ -1298,19 +1307,19 @@ impl AppSettings {
         sanitize_lists(&mut self.playlists);
         sanitize_lists(&mut self.library_folders);
         let mut seen_keys = std::collections::HashSet::new();
-        let playlists = &self.playlists;
+        let lists = [&self.playlists, &self.library_folders];
         self.shortcuts.retain(|shortcut| {
             // Two ways of writing the same keys count as one.
             parse_shortcut(&shortcut.keys)
                 .is_some_and(|k| seen_keys.insert((k.ctrl, k.alt, k.shift, k.key)))
                 && shortcut.playlist_id.as_deref().is_none_or(|id| {
                     matches!(id, MONITOR_PLAYLIST_ALL | SHORTCUT_PAUSE | SHORTCUT_MUTE)
-                        || playlists.iter().any(|p| p.id == id)
+                        || lists.iter().any(|l| l.iter().any(|p| p.id == id))
                 })
         });
         self.shortcuts.truncate(MAX_SHORTCUTS);
         if let Some(ref active_id) = self.active_playlist_id
-            && !self.playlists.iter().any(|p| &p.id == active_id)
+            && self.wallpaper_list(active_id).is_none()
         {
             self.active_playlist_id = None;
         }
@@ -2075,6 +2084,13 @@ mod tests {
                 name: "A".into(),
                 items: Vec::new(),
             }],
+            // A folder is as good as a playlist.
+            library_folders: vec![NamedPlaylist {
+                id: "folder".into(),
+                name: "F".into(),
+                items: Vec::new(),
+            }],
+            active_playlist_id: Some("folder".into()),
             shortcuts: vec![
                 shortcut("Ctrl+Down", Some("a")),
                 shortcut("Ctrl+Down", None),
@@ -2082,12 +2098,14 @@ mod tests {
                 shortcut("Ctrl+Left", Some(MONITOR_PLAYLIST_ALL)),
                 shortcut("Ctrl+C", None),
                 shortcut("Ctrl+Right", None),
+                shortcut("Ctrl+F8", Some("folder")),
                 shortcut("Ctrl+F9", Some(SHORTCUT_PAUSE)),
                 shortcut("Ctrl+F10", Some(SHORTCUT_MUTE)),
             ],
             ..AppSettings::default()
         };
         settings.sanitize();
+        assert_eq!(settings.active_playlist_id.as_deref(), Some("folder"));
         let kept: Vec<&str> = settings.shortcuts.iter().map(|s| s.keys.as_str()).collect();
         assert_eq!(
             kept,
@@ -2095,6 +2113,7 @@ mod tests {
                 "Ctrl+Down",
                 "Ctrl+Left",
                 "Ctrl+Right",
+                "Ctrl+F8",
                 "Ctrl+F9",
                 "Ctrl+F10"
             ]

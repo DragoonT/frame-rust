@@ -2607,6 +2607,40 @@ impl UiApp {
                 };
                 self.push_state_to_ui(toast);
             }
+            UiRequest::PlayPlaylist {
+                id,
+                favorites,
+                monitor,
+                interval_minutes,
+            } => {
+                if id.is_none() {
+                    self.settings.playlist_favorites_only = favorites;
+                }
+                let per_monitor = self
+                    .settings
+                    .display_mode
+                    .eq_ignore_ascii_case("per_monitor");
+                match monitor.filter(|_| per_monitor) {
+                    Some(display) => {
+                        self.settings.set_monitor_playlist(
+                            display.clone(),
+                            frame_scene::MonitorPlaylistConfig {
+                                playlist_id: Some(
+                                    id.unwrap_or_else(|| MONITOR_PLAYLIST_ALL.to_string()),
+                                ),
+                                interval_minutes: Some(interval_minutes.min(1440)),
+                            },
+                        );
+                        self.play_on(display);
+                    }
+                    None => {
+                        // On all displays: none keeps a list or a time of its own.
+                        self.settings.monitor_playlists.clear();
+                        self.set_playlist_interval(interval_minutes);
+                        self.show_playlist(id);
+                    }
+                }
+            }
             UiRequest::SaveOledCare {
                 enabled,
                 max_minutes,
@@ -4223,14 +4257,19 @@ impl UiApp {
                         interval_minutes,
                     },
                 );
-                self.save_settings();
-                self.restart_rotation(&display);
-                // One before the first, so that the list starts at its beginning.
-                self.playlist_cursors.insert(display.clone(), usize::MAX);
-                self.advance_playlist_for_targets(&[display], true);
-                self.push_state_to_ui(None);
+                self.play_on(display);
             }
         }
+    }
+
+    /// Shows the first wallpaper of the list that `display` was just given.
+    fn play_on(&mut self, display: String) {
+        self.save_settings();
+        self.restart_rotation(&display);
+        // One before the first, so that the list starts at its beginning.
+        self.playlist_cursors.insert(display.clone(), usize::MAX);
+        self.advance_playlist_for_targets(&[display], true);
+        self.push_state_to_ui(None);
     }
 
     fn sync_library_overrides(&mut self) {
@@ -4370,8 +4409,13 @@ impl UiApp {
     /// Removes a wallpaper that left the library from the assignments, favorites and playlists.
     fn forget_wallpaper(&mut self, norm: &str) {
         self.settings.favorites.retain(|k| k != norm);
-        for pl in &mut self.settings.playlists {
-            pl.items.retain(|k| k != norm);
+        let settings = &mut self.settings;
+        for list in settings
+            .playlists
+            .iter_mut()
+            .chain(&mut settings.library_folders)
+        {
+            list.items.retain(|k| k != norm);
         }
         self.unassign_wallpaper(norm);
     }
@@ -4445,9 +4489,15 @@ impl UiApp {
         self.advance_playlist_for_targets(&targets, false);
 
         let name = next
-            .and_then(|id| self.settings.playlists.iter().find(|p| p.id == id))
+            .and_then(|id| self.settings.wallpaper_list(&id))
             .map_or_else(
-                || self.tr_ui("settings.playlists.allWallpapers", "All Wallpapers"),
+                || {
+                    if self.settings.playlist_favorites_only {
+                        self.tr_ui("nav.favorites", "Favorites")
+                    } else {
+                        self.tr_ui("settings.playlists.allWallpapers", "All Wallpapers")
+                    }
+                },
                 |p| p.name.clone(),
             );
         self.push_state_to_ui(Some(UiToast {
@@ -4663,12 +4713,12 @@ fn effective_monitor_playlist<'a>(
         if pid == MONITOR_PLAYLIST_ALL {
             return EffectivePlaylistSource::AllOrFavorites;
         }
-        if settings.playlists.iter().any(|p| p.id == pid) {
+        if settings.wallpaper_list(pid).is_some() {
             return EffectivePlaylistSource::Named(pid);
         }
     }
     if let Some(global_id) = settings.active_playlist_id.as_deref()
-        && settings.playlists.iter().any(|p| p.id == global_id)
+        && settings.wallpaper_list(global_id).is_some()
     {
         return EffectivePlaylistSource::Named(global_id);
     }
@@ -4686,6 +4736,17 @@ fn effective_monitor_interval_minutes(settings: &AppSettings, target: &str) -> u
         .unwrap_or(settings.playlist_interval_minutes)
 }
 
+/// Where the wallpapers of a list are in the library, in the order of the list, which the user can
+/// change.
+fn in_list_order<'a>(library: impl Iterator<Item = &'a str>, items: &[String]) -> Vec<usize> {
+    let places: std::collections::HashMap<&str, usize> =
+        library.enumerate().map(|(idx, key)| (key, idx)).collect();
+    items
+        .iter()
+        .filter_map(|key| places.get(key.as_str()).copied())
+        .collect()
+}
+
 fn pool_indices_for_source(
     library: &[UiWallpaperItem],
     settings: &AppSettings,
@@ -4694,15 +4755,10 @@ fn pool_indices_for_source(
     match source {
         EffectivePlaylistSource::Off => Vec::new(),
         EffectivePlaylistSource::Named(id) => {
-            let Some(pl) = settings.playlists.iter().find(|p| p.id == id) else {
+            let Some(list) = settings.wallpaper_list(id) else {
                 return Vec::new();
             };
-            let allowed: BTreeSet<&str> = pl.items.iter().map(String::as_str).collect();
-            library
-                .iter()
-                .enumerate()
-                .filter_map(|(idx, w)| allowed.contains(w.norm_key.as_str()).then_some(idx))
-                .collect()
+            in_list_order(library.iter().map(|w| w.norm_key.as_str()), &list.items)
         }
         EffectivePlaylistSource::AllOrFavorites => library
             .iter()
@@ -5204,6 +5260,24 @@ mod tests {
 
         // A display without a wallpaper is left alone.
         assert_eq!(displays(&settings("per_monitor", "default", &[D2])), [D2]);
+    }
+
+    #[test]
+    fn a_list_is_gone_through_in_its_own_order_also_when_it_is_a_folder() {
+        let items = ["c", "gone", "a"].map(String::from);
+        assert_eq!(in_list_order(["a", "b", "c"].into_iter(), &items), [2, 0]);
+
+        let mut s = settings("per_monitor", "default", &[D1]);
+        s.library_folders = vec![frame_scene::NamedPlaylist {
+            id: "folder".into(),
+            name: "Folder".into(),
+            items: items.to_vec(),
+        }];
+        s.active_playlist_id = Some("folder".into());
+        assert_eq!(
+            effective_monitor_playlist(&s, D1),
+            EffectivePlaylistSource::Named("folder")
+        );
     }
 
     #[test]
