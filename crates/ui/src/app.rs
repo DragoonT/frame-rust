@@ -2641,6 +2641,20 @@ impl UiApp {
                     }
                 }
             }
+            UiRequest::SaveDayPlaylists { enabled, times } => {
+                let day = &mut self.settings.day_playlists;
+                day.enabled = enabled;
+                day.times = times;
+                if !enabled {
+                    // Switched on again, the time it is then counts at once.
+                    day.applied.clear();
+                }
+                self.settings.sanitize();
+                self.save_settings();
+                // Look at the clock now, not only after the usual wait.
+                self.rotation_check = Instant::now();
+                self.push_state_to_ui(None);
+            }
             UiRequest::SaveOledCare {
                 enabled,
                 max_minutes,
@@ -4316,6 +4330,37 @@ impl UiApp {
         }
     }
 
+    /// Switches to the playlist of the time of day when its time has come (#318). Displays with a
+    /// playlist of their own keep it.
+    fn follow_time_of_day(&mut self) {
+        // Without the library there is nothing to show yet.
+        if !self.settings.day_playlists.enabled || self.library.is_empty() {
+            return;
+        }
+        let (day, minute) = local_day_and_minute();
+        let Some(id) = self.settings.day_playlists.take_due(day, minute) else {
+            return;
+        };
+        let favorites = id == frame_scene::PLAYLIST_FAVORITES;
+        let list = (!favorites && id != MONITOR_PLAYLIST_ALL).then_some(id);
+        let has_any = match list.as_deref() {
+            Some(id) => {
+                let source = EffectivePlaylistSource::Named(id);
+                !pool_indices_for_source(&self.library, &self.settings, source).is_empty()
+            }
+            None => !favorites || self.library.iter().any(|w| w.is_favorite),
+        };
+        // A stopped wallpaper stays stopped, and an empty list would only end the one that plays.
+        if self.settings.wallpapers_stopped || !has_any {
+            self.save_settings();
+            return;
+        }
+        if list.is_none() {
+            self.settings.playlist_favorites_only = favorites;
+        }
+        self.show_playlist(list);
+    }
+
     /// Moves the displays on whose own rotation interval has passed (#78).
     fn rotate_due_displays(&mut self) {
         let now = Instant::now();
@@ -4323,6 +4368,7 @@ impl UiApp {
             return;
         }
         self.rotation_check = now + ROTATION_CHECK_INTERVAL;
+        self.follow_time_of_day();
         let settings = &self.settings;
         // A stopped wallpaper must not come back when a playlist timer runs out.
         if settings.wallpapers_stopped {
@@ -4653,6 +4699,26 @@ fn is_importable_file(path: &std::path::Path) -> bool {
             ext.as_str(),
             "gif" | "png" | "jpg" | "jpeg" | "webp" | "bmp" | "html" | "htm" | "exe" | "pkg"
         )
+}
+
+/// The day, as [`frame_scene::day_number`] counts, and the minutes since midnight, local time.
+fn local_day_and_minute() -> (i64, u32) {
+    #[cfg(windows)]
+    {
+        // SAFETY: only fills the structure it returns.
+        let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+        let day = frame_scene::day_number(t.wYear.into(), t.wMonth.into(), t.wDay.into());
+        (day, u32::from(t.wHour) * 60 + u32::from(t.wMinute))
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let Ok(t) = gtk::glib::DateTime::now_local() else {
+            return (0, 0);
+        };
+        let day =
+            frame_scene::day_number(t.year().into(), t.month().into(), t.day_of_month().into());
+        (day, (t.hour() * 60 + t.minute()).unsigned_abs())
+    }
 }
 
 /// `true` once a whole rotation interval has passed (`0` minutes = rotation off).
