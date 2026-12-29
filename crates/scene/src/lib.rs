@@ -8,6 +8,7 @@ pub mod jsonc;
 pub mod library;
 #[cfg(target_os = "linux")]
 pub mod linux_paths;
+pub mod live;
 pub mod material;
 pub mod music;
 pub mod particle;
@@ -33,6 +34,7 @@ pub use library::{
     is_inside_relative, is_single_wallpaper_project_dir, is_supported_media_wallpaper_file,
     parallel_map, scan_wallpaper_library,
 };
+pub use live::{LIVE_CHANGES_FLAG, WallpaperSound, WorkerChange};
 
 pub use material::{
     EffectDefinition, EffectFboSpec, EffectPassBind, EffectPassSpec, MaterialDefinition,

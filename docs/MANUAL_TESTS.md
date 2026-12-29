@@ -521,3 +521,11 @@ Needs two displays of the same aspect ratio.
 - [ ] White letters on it can be read on a very bright wallpaper, and dark ones (palette Milk) on a dark one.
 - [ ] In the Widgets tab the library and the desktop's picture show the glass too, also after another wallpaper is applied.
 - [ ] Two monitors with different wallpapers: glass shows the one it is on.
+
+## Volume and mute without a restart
+
+- [ ] A scene with music runs. Mute and unmute in the tray and with Ctrl+Alt+M, move the wallpaper's Volume, switch its Wallpaper Audio off and on, change the master volume in Settings and save: the sound follows at once, the scene does not start over, and `frame-tools.exe` keeps its process ID in Task Manager.
+- [ ] The same with a video, a YouTube video and a picture with added music. A web page only mutes.
+- [ ] Mute, apply another wallpaper, unmute: it starts again once, because it has not loaded its sound. After that it follows too.
+- [ ] Two displays, each with a wallpaper that has sound: only one is heard, also after mute and unmute.
+- [ ] Quit the app while a wallpaper plays: no `frame-tools.exe` is left.

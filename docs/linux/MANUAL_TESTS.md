@@ -191,6 +191,7 @@ Use synthetic or locally owned interactive wallpapers for these manual checks.
 | Video, web and stream on several displays, sound on; maximize a window on the audible one | One audible display; the sound moves to a display that still plays |
 | NVIDIA-only system, or high performance mode | `hwdec` is `nvdec` or `nvdec-copy` |
 | Sound; same wallpaper on two displays; mute when another app plays | One sound source; no self-mute |
+| Mute in the tray and by shortcut; volume and switch of the wallpaper; master volume, **Mute all wallpaper audio** | The sound follows at once; the wallpaper does not start over |
 | Rotation with and without a playlist | Changes at the chosen interval |
 | A playlist and interval of its own on each display, **Next** on one, **Off (Manual)** | Each display follows its own; **Off** never changes |
 | Ctrl+Alt+P, M, N (GNOME 48+) | Confirmation from GNOME, then they work |

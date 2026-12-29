@@ -641,6 +641,8 @@ pub(crate) fn cmd_run_music(args: &[String]) -> Result<(), String> {
     // Drain any pre-existing latched mouse clicks before entering the event loop.
     let _ = host.take_raw_left_button_events();
     let (mut prev_lbutton_down, _) = host.poll_left_mouse_button();
+    // There is no volume to change here, but unread changes would fill the manager's pipe.
+    let _live_sound = crate::live_sound::LiveSound::start(args);
 
     while !stop_flag.load(Ordering::Acquire) {
         transition.tick();

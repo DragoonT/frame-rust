@@ -2073,7 +2073,7 @@ impl UiApp {
             TrayCommand::ToggleMute => {
                 self.settings.muted = !self.settings.muted;
                 self.save_settings();
-                let _ = self.supervisor.reload(&self.settings);
+                let _ = self.supervisor.update_sound(&self.settings);
                 self.sync_tray_tooltip();
                 self.push_state_to_ui(Some(UiToast {
                     kind: "info".into(),
@@ -2310,7 +2310,7 @@ impl UiApp {
                     && self
                         .supervisor
                         .has_active_path(&normalize_wallpaper_key(&wp_path))
-                    && let Err(e) = self.supervisor.reload(&self.settings)
+                    && let Err(e) = self.supervisor.update_sound(&self.settings)
                 {
                     reload_err = Some(e);
                 }
@@ -3049,6 +3049,7 @@ impl UiApp {
                 youtube_proxy,
                 extra_library_dirs,
             } => {
+                let before = self.settings.clone();
                 let old_extra = self.settings.extra_library_dirs.clone();
                 let old_assets = self.settings.we_assets_override.clone();
                 // Either change saves what runs now as an assignment.
@@ -3254,6 +3255,8 @@ impl UiApp {
                     }
                     self.supervisor
                         .apply_on_monitor(&new_mon, active, title, &self.settings)
+                } else if self.settings.same_but_for_sound(&before) {
+                    self.supervisor.update_sound(&self.settings)
                 } else {
                     self.supervisor.reload(&self.settings)
                 };
