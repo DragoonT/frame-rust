@@ -260,6 +260,20 @@ pub enum UiRequest {
         #[serde(default)]
         change_on_start: Option<bool>,
     },
+    /// Show the first wallpaper of a playlist or folder now, and go on through it.
+    #[serde(rename_all = "camelCase")]
+    PlayPlaylist {
+        /// `None` for the whole library, or the favorites.
+        #[serde(default)]
+        id: Option<String>,
+        #[serde(default)]
+        favorites: bool,
+        /// Device name of one display, `None` for all of them.
+        #[serde(default)]
+        monitor: Option<String>,
+        /// Minutes between wallpapers (`0` = only by hand).
+        interval_minutes: u32,
+    },
     /// Change how long one wallpaper may stay on an OLED display.
     #[serde(rename_all = "camelCase")]
     SaveOledCare {
