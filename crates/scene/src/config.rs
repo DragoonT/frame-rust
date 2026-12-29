@@ -497,7 +497,7 @@ pub struct MusicWallpaperConfig {
     /// OS media session filter: `"all"`, `"spotify"`, or `"apple_music"`.
     #[serde(default = "default_music_source_filter")]
     pub source_filter: String,
-    /// Enable live WASAPI loopback FFT audio visualizer (`false` stops audio capture completely).
+    /// Enable the visualizer. Audio-reactive scenes can also request loopback capture.
     #[serde(default = "default_true")]
     pub visualizer_enabled: bool,
     /// Audio visualizer style: `"bars"`, `"mirror"`, or `"wave"`.
@@ -508,6 +508,8 @@ pub struct MusicWallpaperConfig {
     pub backdrop_style: String,
     /// Local picture shown behind the Music overlay.
     pub background_path: Option<String>,
+    /// Project directory of the Wallpaper Engine scene shown behind Music.
+    pub background_wallpaper_path: Option<String>,
     /// Blur radius in pixels of a picture 1920 wide.
     pub background_blur: u8,
     /// Background brightness percentage.
@@ -539,6 +541,7 @@ impl Default for MusicWallpaperConfig {
             visualizer_style: default_music_visualizer_style(),
             backdrop_style: default_music_backdrop_style(),
             background_path: None,
+            background_wallpaper_path: None,
             background_blur: 0,
             background_brightness: 75,
             background_opacity: 100,
@@ -569,6 +572,16 @@ impl MusicWallpaperConfig {
         self.background_blur = self.background_blur.min(24);
         self.background_brightness = self.background_brightness.min(150);
         self.background_opacity = self.background_opacity.min(100);
+        if self
+            .background_wallpaper_path
+            .as_deref()
+            .is_some_and(|p| p.trim().is_empty())
+        {
+            self.background_wallpaper_path = None;
+        }
+        if self.background_wallpaper_path.is_some() {
+            self.background_path = None;
+        }
         self.backdrop_style = match self.backdrop_style.trim().to_ascii_lowercase().as_str() {
             "gradient" | "mesh" => "gradient".to_string(),
             "minimal" | "dark" => "minimal".to_string(),
@@ -1659,6 +1672,7 @@ mod tests {
             ..AppSettings::default()
         };
         cfg.set_monitor_wallpaper(r"\\.\DISPLAY1", PathBuf::from(r"C:\Wallpapers\cat"));
+        cfg.music.background_wallpaper_path = Some("My wallpapers/Waves".into());
         cfg.monitors
             .get_mut(r"\\.\DISPLAY1")
             .unwrap()
@@ -2011,6 +2025,7 @@ mod tests {
                 visualizer_style: "WAVEFORM".to_string(),
                 backdrop_style: "unknown".to_string(),
                 background_path: Some("test.png".into()),
+                background_wallpaper_path: None,
                 background_blur: 255,
                 background_brightness: 200,
                 background_opacity: 120,
@@ -2030,6 +2045,26 @@ mod tests {
         assert_eq!(cfg.music.background_blur, 24);
         assert_eq!(cfg.music.background_brightness, 150);
         assert_eq!(cfg.music.background_opacity, 100);
+    }
+
+    #[test]
+    fn music_config_keeps_a_wallpaper_background_exclusive() {
+        let mut music = MusicWallpaperConfig {
+            background_path: Some("cover.png".into()),
+            background_wallpaper_path: Some("live-scene".into()),
+            ..MusicWallpaperConfig::default()
+        };
+        music.sanitize();
+        assert_eq!(music.background_path, None);
+        assert_eq!(
+            music.background_wallpaper_path.as_deref(),
+            Some("live-scene")
+        );
+        music.background_wallpaper_path = Some("  ".into());
+        music.background_path = Some("cover.png".into());
+        music.sanitize();
+        assert_eq!(music.background_wallpaper_path, None);
+        assert_eq!(music.background_path.as_deref(), Some("cover.png"));
     }
 
     #[test]

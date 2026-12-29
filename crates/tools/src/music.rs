@@ -1,12 +1,13 @@
 //! Native low-power Now Playing / Music wallpaper CLI runner (`run-music`).
 //!
 //! Follows Spotify, Apple Music, or any active media session (Windows SMTC, MPRIS on Linux) with
-//! its album art and an optional loopback FFT: no web view and no video decoding. When the
-//! visualizer is disabled, audio capture is never even started. On Linux album art may be
+//! its album art and an optional loopback FFT. Only the visualizer or an audio-reactive
+//! background scene needs audio capture. On Linux album art may be
 //! downloaded from the `https` URL the player names, and the on-desktop buttons are not shown,
 //! as wallpaper windows get no clicks there.
 
 use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
@@ -20,9 +21,9 @@ use frame_desktop_host::{
 use frame_render::{
     GpuContext, GpuContextConfig, GpuPowerProfile, GraphicsBackendPreference, MusicBackdropStyle,
     MusicControlButton, MusicRenderConfig, MusicRenderer, MusicVisualizerStyle, RenderError,
-    SceneMonitorSurface, SurfaceAcquireFailure,
+    SceneMonitorSurface, SceneRenderer, SurfaceAcquireFailure,
 };
-use frame_scene::{AppSettings, MusicWallpaperConfig};
+use frame_scene::{AppSettings, MusicWallpaperConfig, WallpaperProject, WallpaperType};
 
 use crate::present_stall::PresentStalls;
 use crate::{has_flag, install_ctrlc_flag, parse_opt_u64_flag, parse_str_flag};
@@ -54,10 +55,22 @@ impl OutdatedDisplays {
 }
 
 struct MusicRenderBundle {
-    // Drop surfaces & renderer before gpu!
+    // Drop surfaces and renderers before gpu!
     surfaces: HashMap<String, SceneMonitorSurface>,
     renderer: MusicRenderer,
+    /// Optional Wallpaper Engine scene rendered before the transparent Music layer.
+    scene: Option<SceneRenderer>,
     gpu: GpuContext,
+}
+
+fn resolve_background(dir: &Path) -> Result<&Path, String> {
+    let project = WallpaperProject::load_from_dir(dir).map_err(|e| e.to_string())?;
+    if project.wallpaper_type() != WallpaperType::Scene {
+        return Err("expected a Wallpaper Engine scene project".into());
+    }
+    // Validate the relative path, but the entry itself may be packed inside scene.pkg.
+    project.resolve_entry_path(dir).map_err(|e| e.to_string())?;
+    Ok(dir)
 }
 
 impl MusicRenderBundle {
@@ -65,8 +78,45 @@ impl MusicRenderBundle {
         host: &DesktopHost,
         gpu_cfg: GpuContextConfig,
         render_cfg: MusicRenderConfig,
-        music: &MusicWallpaperConfig,
+        settings: &AppSettings,
+        background_wallpaper: Option<&Path>,
+        we_assets: Option<&Path>,
     ) -> Result<Self, String> {
+        if let Some(path) = background_wallpaper {
+            let scene = resolve_background(path).and_then(|dir| {
+                crate::phase4b::SceneRenderBundle::build_with_settings(
+                    host,
+                    gpu_cfg,
+                    dir,
+                    we_assets,
+                    None,
+                    Some(settings),
+                )
+            });
+            match scene {
+                Ok(bundle) => {
+                    let mut scene = bundle.renderer;
+                    let renderer =
+                        MusicRenderer::new(&bundle.gpu, scene.target_format(), render_cfg);
+                    // Music never starts a sound player for the background.
+                    let _ = scene.take_sound_specs();
+                    let _ = scene.take_sound_ops();
+                    println!("Background   : Wallpaper Engine scene {}", path.display());
+                    trim_process_working_set();
+                    return Ok(Self {
+                        surfaces: bundle.surfaces,
+                        renderer,
+                        scene: Some(scene),
+                        gpu: bundle.gpu,
+                    });
+                }
+                Err(err) => eprintln!(
+                    "Could not load Music background scene `{}`: {err}; using the built-in background",
+                    path.display()
+                ),
+            }
+        }
+
         let instance = GpuContext::create_instance(gpu_cfg);
         let first_win = host
             .windows()
@@ -109,7 +159,9 @@ impl MusicRenderBundle {
             .map(|w| w.monitor().bounds.width().max(w.monitor().bounds.height()))
             .max()
             .unwrap_or(1920);
-        if let Err(err) = renderer.load_background(&gpu, music, screen_side) {
+        if background_wallpaper.is_none()
+            && let Err(err) = renderer.load_background(&gpu, &settings.music, screen_side)
+        {
             tracing::warn!("Falling back to the built-in Music background: {err}");
         }
         trim_process_working_set();
@@ -117,6 +169,7 @@ impl MusicRenderBundle {
         Ok(Self {
             surfaces,
             renderer,
+            scene: None,
             gpu,
         })
     }
@@ -146,12 +199,35 @@ impl MusicRenderBundle {
                 // SAFETY: `surfaces` are dropped before `host`.
                 let surf = unsafe { crate::wallpaper_target(self.gpu.instance(), win) }
                     .map_err(|e| e.to_string())?;
-                let ms =
+                let mut ms =
                     SceneMonitorSurface::new(&self.gpu, surf, mw, mh).map_err(|e| e.to_string())?;
+                if let Some(scene) = &self.scene {
+                    ms.match_format(&self.gpu, scene.target_format())
+                        .map_err(|e| e.to_string())?;
+                }
                 self.surfaces.insert(dev.clone(), ms);
             }
         }
         Ok(())
+    }
+
+    fn update_media(&mut self, snapshot: frame_audio::MediaMetadataSnapshot) {
+        if let Some(scene) = self.scene.as_mut() {
+            scene.dispatch_media(&self.gpu, &snapshot);
+        }
+        self.renderer.update_media(&self.gpu, snapshot);
+    }
+
+    fn drain_scene_sound_ops(&mut self) {
+        if let Some(scene) = &self.scene {
+            let _ = scene.take_sound_ops();
+        }
+    }
+
+    fn scene_is_continuous(&self) -> bool {
+        self.scene
+            .as_ref()
+            .is_some_and(|scene| !scene.is_strictly_static())
     }
 }
 
@@ -379,8 +455,17 @@ impl RepeatController {
 /// Runs the native low-power Now Playing / Music wallpaper behind desktop icons.
 pub(crate) fn cmd_run_music(args: &[String]) -> Result<(), String> {
     let dpi_status = enable_per_monitor_dpi_awareness();
-    let settings = AppSettings::load_or_default(&AppSettings::default_path()).unwrap_or_default();
+    let config_path = parse_str_flag(args, "--config")
+        .map(PathBuf::from)
+        .unwrap_or_else(AppSettings::default_path);
+    let settings = AppSettings::load_or_default(&config_path).unwrap_or_default();
     let (source_filter, exclude_browsers, render_cfg) = resolve_music_config(args, &settings.music);
+    let background_wallpaper = parse_str_flag(args, "--music-background-wallpaper")
+        .or(settings.music.background_wallpaper_path.as_deref())
+        .map(Path::new);
+    let we_assets = parse_str_flag(args, "--we-assets")
+        .map(Path::new)
+        .or(settings.we_assets_override.as_deref());
 
     let fps = parse_opt_u64_flag(args, "--fps")
         .map(|v| v.clamp(1, 240) as u32)
@@ -450,21 +535,32 @@ pub(crate) fn cmd_run_music(args: &[String]) -> Result<(), String> {
         &host,
         gpu_cfg,
         render_cfg,
-        &settings.music,
+        &settings,
+        background_wallpaper,
+        we_assets,
     )?);
+    let scene_needs_media = bundle_opt
+        .as_ref()
+        .and_then(|bundle| bundle.scene.as_ref())
+        .is_some_and(SceneRenderer::uses_media);
     let mut smtc_monitor = SmtcMediaMonitor::start_with_options(
         source_filter,
         render_cfg.show_album_art
+            || scene_needs_media
             || matches!(
                 render_cfg.backdrop,
                 MusicBackdropStyle::Blur | MusicBackdropStyle::Gradient
             ),
         exclude_browsers,
     );
-    // Do not start WASAPI loopback capture at all when the visualizer is disabled.
-    let mut audio_capture = render_cfg
-        .visualizer_enabled
-        .then(WasapiLoopbackCapture::start);
+    // Audio capture is also needed when the selected background scene reads audio uniforms.
+    let scene_needs_audio = !settings.sound_reaction_off
+        && bundle_opt
+            .as_ref()
+            .and_then(|bundle| bundle.scene.as_ref())
+            .is_some_and(SceneRenderer::uses_audio);
+    let mut audio_capture =
+        (render_cfg.visualizer_enabled || scene_needs_audio).then(WasapiLoopbackCapture::start);
     let mut media_rev = 0u64;
     let mut timeline_rev = 0u64;
 
@@ -500,12 +596,11 @@ pub(crate) fn cmd_run_music(args: &[String]) -> Result<(), String> {
     // Sync initial snapshot before revealing so frame 1 already displays current track/artwork.
     if let Some(ref mut bundle) = bundle_opt {
         if let Some(snap) = smtc_monitor.snapshot_if_changed(&mut media_rev) {
-            bundle.renderer.update_media(&bundle.gpu, snap);
+            bundle.update_media(snap);
         } else {
-            bundle
-                .renderer
-                .update_media(&bundle.gpu, smtc_monitor.latest());
+            bundle.update_media(smtc_monitor.latest());
         }
+        bundle.drain_scene_sound_ops();
     }
 
     let ready_event = parse_str_flag(args, "--ready-event");
@@ -519,6 +614,11 @@ pub(crate) fn cmd_run_music(args: &[String]) -> Result<(), String> {
     let mut last_draw = Instant::now() - Duration::from_secs(10);
     let mut next_frame = Instant::now();
     let start = Instant::now();
+    let scene_speed = background_wallpaper.map_or(1.0, |path| {
+        settings.display_override_for_path(path).playback_speed
+    });
+    let mut scene_time = 0.0;
+    let mut last_scene_tick: Option<Instant> = None;
     let mut manual_paused = false;
     let mut repeat = RepeatController::default();
     let mut was_all_paused = false;
@@ -528,6 +628,16 @@ pub(crate) fn cmd_run_music(args: &[String]) -> Result<(), String> {
     let mut unpainted = crate::unpainted_monitors(&host);
     let mut stalls = PresentStalls::default();
     let mut outdated = OutdatedDisplays::default();
+    let mut previous_scene_cursor: Option<(String, (i32, i32))> = None;
+    if !synthetic
+        && !render_cfg.show_controls
+        && bundle_opt
+            .as_ref()
+            .and_then(|bundle| bundle.scene.as_ref())
+            .is_some_and(SceneRenderer::needs_pointer_buttons)
+    {
+        let _ = host.enable_raw_mouse_input_now();
+    }
     // Drain any pre-existing latched mouse clicks before entering the event loop.
     let _ = host.take_raw_left_button_events();
     let (mut prev_lbutton_down, _) = host.poll_left_mouse_button();
@@ -570,13 +680,17 @@ pub(crate) fn cmd_run_music(args: &[String]) -> Result<(), String> {
                                 &host,
                                 gpu_cfg,
                                 render_cfg,
-                                &settings.music,
+                                &settings,
+                                background_wallpaper,
+                                we_assets,
                             )?;
                             fresh.renderer.set_repeat_enabled(repeat.is_enabled());
-                            fresh
-                                .renderer
-                                .update_media(&fresh.gpu, smtc_monitor.latest());
+                            fresh.update_media(smtc_monitor.latest());
+                            fresh.drain_scene_sound_ops();
                             bundle_opt = Some(fresh);
+                            scene_time = 0.0;
+                            last_scene_tick = None;
+                            previous_scene_cursor = None;
                             media_rev = 0;
                         }
                         TrayCommand::Exit => {
@@ -602,9 +716,7 @@ pub(crate) fn cmd_run_music(args: &[String]) -> Result<(), String> {
                     bundle.surfaces.remove(lost);
                 }
                 bundle.sync_with_host(&host)?;
-                bundle
-                    .renderer
-                    .update_media(&bundle.gpu, smtc_monitor.latest());
+                bundle.update_media(smtc_monitor.latest());
                 unpainted = crate::unpainted_monitors(&host);
                 crate::owe_new_windows_a_frame(&mut unpainted, &ev.topology_diff);
             }
@@ -614,6 +726,15 @@ pub(crate) fn cmd_run_music(args: &[String]) -> Result<(), String> {
             if all_paused && windows_revealed && unpainted.is_empty() {
                 if !was_all_paused {
                     was_all_paused = true;
+                    if let Some(ref bundle) = bundle_opt
+                        && let Some(scene) = bundle.scene.as_ref()
+                    {
+                        scene.run_script_gc();
+                        scene.set_pointer_buttons(false, false);
+                        scene.release_cursor();
+                    }
+                    previous_scene_cursor = None;
+                    last_scene_tick = None;
                     if let Some(ref audio) = audio_capture {
                         audio.set_paused(true);
                     }
@@ -635,6 +756,7 @@ pub(crate) fn cmd_run_music(args: &[String]) -> Result<(), String> {
                 let _ = host.take_raw_left_button_events();
                 let (down, _) = host.poll_left_mouse_button();
                 prev_lbutton_down = down;
+                previous_scene_cursor = None;
             }
 
             let Some(ref mut bundle) = bundle_opt else {
@@ -643,31 +765,42 @@ pub(crate) fn cmd_run_music(args: &[String]) -> Result<(), String> {
 
             // Pull SMTC updates with lock-free revision gating (single lock/clone per update).
             if let Some(snap) = smtc_monitor.snapshot_if_changed(&mut media_rev) {
-                bundle.renderer.update_media(&bundle.gpu, snap);
+                bundle.update_media(snap);
                 let _ = smtc_monitor.timeline_if_changed(&mut timeline_rev);
             } else if smtc_monitor
                 .timeline_if_changed(&mut timeline_rev)
                 .is_some()
             {
                 let latest = smtc_monitor.latest();
-                bundle.renderer.update_media(&bundle.gpu, latest);
+                bundle.update_media(latest);
             }
 
             if let Some(ref audio) = audio_capture {
-                bundle.renderer.update_spectrum(audio.snapshot());
+                let spectrum = audio.snapshot();
+                if scene_needs_audio && let Some(scene) = &bundle.scene {
+                    scene.set_audio_spectrum(spectrum);
+                }
+                if render_cfg.visualizer_enabled {
+                    bundle.renderer.update_spectrum(spectrum);
+                }
             }
 
-            // Lightweight desktop transport button hover & click hit-testing (zero extra threads).
-            if render_cfg.show_controls {
-                let (raw_downs, _) = host.take_raw_left_button_events();
+            // Lightweight desktop transport button and background-scene pointer handling
+            // (zero extra threads).
+            let scene_needs_cursor = bundle
+                .scene
+                .as_ref()
+                .is_some_and(SceneRenderer::needs_cursor_tracking);
+            if render_cfg.show_controls || scene_needs_cursor {
+                let (raw_downs, raw_ups) = host.take_raw_left_button_events();
                 let (lbutton_down, lbutton_pressed) = host.poll_left_mouse_button();
+                let was_lbutton_down = prev_lbutton_down;
                 let clicked = raw_downs > 0
-                    || (lbutton_down && !prev_lbutton_down)
-                    || (!prev_lbutton_down && lbutton_pressed);
+                    || (lbutton_down && !was_lbutton_down)
+                    || (!was_lbutton_down && lbutton_pressed);
                 prev_lbutton_down = lbutton_down;
 
-                let mut hovered = None;
-                let cursor_info = host
+                let cursor = host
                     .sample_cursor_now()
                     .filter(|c| {
                         c.over_desktop
@@ -677,18 +810,20 @@ pub(crate) fn cmd_run_music(args: &[String]) -> Result<(), String> {
                                     .get(&c.monitor_device)
                                     .is_some_and(|r| r.is_paused()))
                     })
-                    .map(|c| (c.monitor_device.clone(), c.local_px));
-                if let Some((mon_dev, local_px)) = cursor_info
+                    .cloned();
+                let mut hovered = None;
+                if render_cfg.show_controls
+                    && let Some(cursor) = cursor.as_ref()
                     && let Some(win) = host
                         .windows()
                         .iter()
-                        .find(|w| w.monitor().device_name == mon_dev)
+                        .find(|w| w.monitor().device_name == cursor.monitor_device)
                 {
                     hovered = bundle.renderer.hit_test_control(
                         win.monitor().bounds.width(),
                         win.monitor().bounds.height(),
-                        local_px.0 as f32,
-                        local_px.1 as f32,
+                        cursor.local_px.0 as f32,
+                        cursor.local_px.1 as f32,
                     );
                 }
                 bundle.renderer.set_hovered_control(hovered);
@@ -721,6 +856,32 @@ pub(crate) fn cmd_run_music(args: &[String]) -> Result<(), String> {
                         }
                     }
                 }
+
+                // A click on a transport control belongs to Music, not to the scene beneath it.
+                if scene_needs_cursor && let Some(scene) = bundle.scene.as_ref() {
+                    if let Some(cursor) = cursor.as_ref().filter(|_| hovered.is_none()) {
+                        let (x, y) = cursor.normalized_xy;
+                        if !previous_scene_cursor.as_ref().is_some_and(|(dev, xy)| {
+                            *dev == cursor.monitor_device && *xy == cursor.local_px
+                        }) {
+                            scene.dispatch_cursor_move(x, y);
+                            previous_scene_cursor =
+                                Some((cursor.monitor_device.clone(), cursor.local_px));
+                        }
+                        if scene.needs_pointer_buttons() {
+                            scene.set_pointer_buttons(lbutton_down, clicked);
+                            if clicked {
+                                scene.dispatch_cursor_down(x, y);
+                            }
+                            if raw_ups > 0 || (!lbutton_down && was_lbutton_down) {
+                                scene.dispatch_cursor_up(x, y);
+                            }
+                        }
+                    } else if previous_scene_cursor.take().is_some() {
+                        scene.set_pointer_buttons(false, false);
+                        scene.release_cursor();
+                    }
+                }
             }
 
             // Per-track Repeat controller: automatically disables Repeat when switching tracks
@@ -745,7 +906,8 @@ pub(crate) fn cmd_run_music(args: &[String]) -> Result<(), String> {
 
             let now = Instant::now();
             let needs_immediate = !windows_revealed || bundle.renderer.take_needs_redraw();
-            let continuous = bundle.renderer.needs_continuous_redraw();
+            let continuous =
+                bundle.renderer.needs_continuous_redraw() || bundle.scene_is_continuous();
             let due_progress = bundle.renderer.is_playing()
                 && render_cfg.show_progress
                 && last_draw.elapsed() >= progress_idle_period;
@@ -761,7 +923,7 @@ pub(crate) fn cmd_run_music(args: &[String]) -> Result<(), String> {
                 break Some(ev);
             }
 
-            // Sleep cleanly to keep idle GPU at ~0% when paused, stopped, or visualizer is off.
+            // Static backgrounds can sleep until the next media or input update.
             if continuous {
                 let left = next_frame.saturating_duration_since(now);
                 host.wait_for_frame(
@@ -789,6 +951,25 @@ pub(crate) fn cmd_run_music(args: &[String]) -> Result<(), String> {
         if let Some(ref mut bundle) = bundle_opt {
             // Advance physics & ease-outs exactly once per frame across all monitors.
             bundle.renderer.step_simulation();
+            let scene_cursor = if bundle
+                .scene
+                .as_ref()
+                .is_some_and(SceneRenderer::needs_cursor_tracking)
+            {
+                host.sample_cursor_now()
+                    .cloned()
+                    .filter(|c| c.over_desktop || cfg!(target_os = "linux"))
+            } else {
+                None
+            };
+            if let Some(scene) = bundle.scene.as_mut() {
+                // Keep the scene clock separate from Music so it freezes during a pause.
+                if let Some(prev) = last_scene_tick.replace(now) {
+                    scene_time += now.duration_since(prev).as_secs_f32().min(0.25) * scene_speed;
+                }
+                scene.follow_cursor(scene_cursor.as_ref().map(|c| c.normalized_xy));
+                scene.fit_effect_targets(&bundle.gpu, scene_time);
+            }
             for win in host.windows() {
                 let dev = &win.monitor().device_name;
                 if windows_revealed
@@ -799,8 +980,20 @@ pub(crate) fn cmd_run_music(args: &[String]) -> Result<(), String> {
                     continue;
                 }
                 if let Some(ms) = bundle.surfaces.get(dev) {
-                    let outcome =
-                        ms.render_music_frame(&bundle.gpu, &mut bundle.renderer, time_sec);
+                    let outcome = if let Some(scene) = bundle.scene.as_ref() {
+                        ms.render_scene_music_frame(
+                            &bundle.gpu,
+                            scene,
+                            &mut bundle.renderer,
+                            scene_time,
+                            time_sec,
+                            scene_cursor.as_ref().and_then(|c| {
+                                (c.monitor_device == *dev).then_some(c.normalized_xy)
+                            }),
+                        )
+                    } else {
+                        ms.render_music_frame(&bundle.gpu, &mut bundle.renderer, time_sec)
+                    };
                     stalls.observe(dev, &outcome);
                     match outcome {
                         Ok(()) => {
@@ -824,6 +1017,7 @@ pub(crate) fn cmd_run_music(args: &[String]) -> Result<(), String> {
                     }
                 }
             }
+            bundle.drain_scene_sound_ops();
         }
         if let Some(ref mut bundle) = bundle_opt
             && stalls.recover(&mut host, |dev| {
@@ -848,12 +1042,23 @@ pub(crate) fn cmd_run_music(args: &[String]) -> Result<(), String> {
         if need_rebuild && !host.windows().is_empty() {
             // Drop old surfaces BEFORE creating new swapchains on the same HWND.
             drop(bundle_opt.take());
-            let mut fresh = MusicRenderBundle::build(&host, gpu_cfg, render_cfg, &settings.music)?;
+            let mut fresh = MusicRenderBundle::build(
+                &host,
+                gpu_cfg,
+                render_cfg,
+                &settings,
+                background_wallpaper,
+                we_assets,
+            )?;
             fresh.renderer.set_repeat_enabled(repeat.is_enabled());
-            fresh
-                .renderer
-                .update_media(&fresh.gpu, smtc_monitor.latest());
+            fresh.update_media(smtc_monitor.latest());
+            fresh.drain_scene_sound_ops();
+            if let Some(scene) = &fresh.scene {
+                scene_time = scene.resume_time(scene_time);
+            }
+            last_scene_tick = None;
             bundle_opt = Some(fresh);
+            previous_scene_cursor = None;
             unpainted = crate::unpainted_monitors(&host);
         }
     }
@@ -874,9 +1079,28 @@ pub(crate) fn cmd_run_music(args: &[String]) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{OutdatedDisplays, RepeatAction, RepeatController};
+    use super::{OutdatedDisplays, RepeatAction, RepeatController, resolve_background};
     use frame_audio::{MediaMetadataSnapshot, MediaPlaybackState};
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn music_accepts_scene_manifests_without_requiring_a_loose_entry() {
+        let dir = std::env::temp_dir().join(format!("frame_music_project_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let project = |kind: &str, file: &str| {
+            let manifest = serde_json::json!({"type": kind, "file": file});
+            std::fs::write(dir.join("project.json"), manifest.to_string()).unwrap();
+            resolve_background(&dir)
+        };
+        assert_eq!(project("scene", "scene.json"), Ok(dir.as_path()));
+        assert!(project("scene", "../scene.json").is_err());
+        assert!(project("scene", "").is_err());
+        assert!(project("video", "loop.mp4").is_err());
+        assert!(project("web", "index.html").is_err());
+        assert!(project("application", "app.exe").is_err());
+        assert!(project("preset", "scene.json").is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     fn track(src: &str, title: &str, artist: &str, pos: f64, dur: f64) -> MediaMetadataSnapshot {
         MediaMetadataSnapshot {
