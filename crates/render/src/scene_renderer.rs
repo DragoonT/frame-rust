@@ -2313,6 +2313,8 @@ struct LayerScripts {
     visible: Option<ScriptedBool>,
     alpha: Option<ScriptedF32>,
     color: Option<ScriptedVec3>,
+    /// `instanceoverride.colorn` of a particle layer.
+    particle_color: Option<ScriptedVec3>,
     origin: Option<ScriptedVec3>,
     scale: Option<ScriptedVec3>,
     angles: Option<ScriptedVec3>,
@@ -7433,6 +7435,11 @@ impl SceneRenderer {
                         s.current.set(v);
                         pn.alpha.set(v);
                     }
+                    if let Some(s) = &pn.scripts.particle_color {
+                        let v = se.update_vec3(s.handle, s.current.get());
+                        s.current.set(v);
+                        pn.layer.set_color_override(v);
+                    }
                     if let Some(s) = &pn.scripts.color {
                         let v = se.update_vec3(s.handle, pn.color.get());
                         s.current.set(v);
@@ -11080,6 +11087,38 @@ fn compile_layer_scripts(
                 out.alpha = Some(ScriptedF32 {
                     handle,
                     current: Cell::new(init_f),
+                });
+                stats.scripts_loaded += 1;
+            }
+            Err(err) => tracing::warn!("{err}"),
+        }
+    }
+
+    if let Some(raw) = obj
+        .instanceoverride
+        .as_ref()
+        .and_then(|ov| ov.get("colorn").or_else(|| ov.get("color")))
+        && let Some(src) = raw.get("script").and_then(Value::as_str)
+        && let Some(se) = ensure_script_engine(engine, canvas_size, user_props, all_objects)
+    {
+        let [r, g, b, _] = json_value_to_vec4(raw.get("value").unwrap_or(&Value::Null));
+        match se.compile_property_of(
+            layer_target(obj, "instanceoverride.colorn"),
+            &format!("{}.instanceoverride.colorn", obj.name),
+            src,
+            raw.get("scriptproperties"),
+            user_props,
+            &ScriptValue::Vec3([r, g, b]),
+            &layer_info,
+        ) {
+            Ok((handle, init_val)) => {
+                let init_v = match init_val {
+                    ScriptValue::Vec3(v) => v,
+                    _ => [r, g, b],
+                };
+                out.particle_color = Some(ScriptedVec3 {
+                    handle,
+                    current: Cell::new(init_v),
                 });
                 stats.scripts_loaded += 1;
             }
