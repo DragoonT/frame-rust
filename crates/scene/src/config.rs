@@ -263,6 +263,65 @@ pub struct OledCare {
     pub shown: BTreeMap<String, ShownWallpaper>,
 }
 
+/// In place of a playlist in a [`PlaylistTime`]: the favorites.
+pub const PLAYLIST_FAVORITES: &str = "__favorites__";
+
+/// From when in the day a playlist plays.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaylistTime {
+    /// Minutes since midnight.
+    pub minute: u32,
+    /// The id of a playlist or folder, [`MONITOR_PLAYLIST_ALL`] or [`PLAYLIST_FAVORITES`].
+    pub playlist_id: String,
+}
+
+/// Playlists that follow the time of day (#318).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct DayPlaylists {
+    pub enabled: bool,
+    /// Each plays from its time until that of the next, the last one also after midnight. Sorted.
+    pub times: Vec<PlaylistTime>,
+    /// Which time was put into effect last. What the user picks after it stays until the next,
+    /// also over a restart.
+    pub applied: String,
+}
+
+impl DayPlaylists {
+    /// The playlist that should play now, if that time was not put into effect yet. Marks it as
+    /// done. `day` counts days, `minute` those since midnight.
+    pub fn take_due(&mut self, day: i64, minute: u32) -> Option<String> {
+        if !self.enabled {
+            return None;
+        }
+        let (began, time) = match self.times.iter().rfind(|t| t.minute <= minute) {
+            Some(time) => (day, time),
+            // Before the first of the day, the last one of yesterday goes on.
+            None => (day - 1, self.times.last()?),
+        };
+        let key = format!("{began}|{}|{}", time.minute, time.playlist_id);
+        if key == self.applied {
+            return None;
+        }
+        let id = time.playlist_id.clone();
+        self.applied = key;
+        Some(id)
+    }
+}
+
+/// The number of a day, one more for each. Only differences mean something.
+#[must_use]
+pub fn day_number(year: i64, month: i64, day: i64) -> i64 {
+    // Years from March, so that a leap day is the last of its year.
+    let (year, month) = if month > 2 {
+        (year, month - 3)
+    } else {
+        (year - 1, month + 9)
+    };
+    year * 365 + year / 4 - year / 100 + year / 400 + (month * 153 + 2) / 5 + day
+}
+
 /// A wallpaper on a display, for [`OledCare`].
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
@@ -712,6 +771,9 @@ pub struct AppSettings {
     /// Longest time one wallpaper stays on an OLED display.
     #[serde(default)]
     pub oled_care: OledCare,
+    /// Playlists that follow the time of day.
+    #[serde(default)]
+    pub day_playlists: DayPlaylists,
     /// Persistent toggles for the built-in Now Playing / Music wallpaper mode.
     #[serde(default)]
     pub music: MusicWallpaperConfig,
@@ -788,6 +850,7 @@ impl Default for AppSettings {
             active_playlist_id: None,
             monitor_playlists: BTreeMap::new(),
             oled_care: OledCare::default(),
+            day_playlists: DayPlaylists::default(),
             music: MusicWallpaperConfig::default(),
         }
     }
@@ -1353,6 +1416,18 @@ impl AppSettings {
             !cfg.is_inherit_all()
         });
         self.oled_care.max_minutes = self.oled_care.max_minutes.clamp(5, 1440);
+        let mut times = std::mem::take(&mut self.day_playlists.times);
+        times.retain(|t| {
+            t.minute < 1440
+                && (matches!(
+                    t.playlist_id.as_str(),
+                    MONITOR_PLAYLIST_ALL | PLAYLIST_FAVORITES
+                ) || self.wallpaper_list(&t.playlist_id).is_some())
+        });
+        times.sort_by_key(|t| t.minute);
+        times.dedup_by_key(|t| t.minute);
+        times.truncate(48);
+        self.day_playlists.times = times;
         let dm = self.default_monitor.trim().to_string();
         self.default_monitor = if dm.is_empty() {
             "default".to_string()
@@ -2069,6 +2144,59 @@ mod tests {
         ] {
             assert_eq!(parse_shortcut(refused), None, "{refused}");
         }
+    }
+
+    #[test]
+    fn playlists_follow_the_time_of_day() {
+        let at = |minute, id: &str| PlaylistTime {
+            minute,
+            playlist_id: id.into(),
+        };
+        let mut settings = AppSettings::default();
+        settings.day_playlists.enabled = true;
+        settings.day_playlists.times = vec![
+            at(1380, MONITOR_PLAYLIST_ALL),
+            at(420, PLAYLIST_FAVORITES),
+            at(600, "deleted"),
+            at(1440, MONITOR_PLAYLIST_ALL),
+        ];
+        settings.sanitize();
+        let day = &mut settings.day_playlists;
+        assert_eq!(day.times.len(), 2);
+
+        // At three in the night, the list of yesterday evening. Once: then the user may pick.
+        assert_eq!(day.take_due(10, 180).as_deref(), Some(MONITOR_PLAYLIST_ALL));
+        assert_eq!(day.take_due(10, 419), None);
+        assert_eq!(day.take_due(10, 420).as_deref(), Some(PLAYLIST_FAVORITES));
+        assert_eq!(day.take_due(10, 1379), None);
+        // Asleep over the evening, and the whole next day.
+        assert_eq!(day.take_due(11, 60).as_deref(), Some(MONITOR_PLAYLIST_ALL));
+        assert_eq!(day.take_due(12, 500).as_deref(), Some(PLAYLIST_FAVORITES));
+        // Another list for the time it is now counts at once, one for another time does not.
+        day.times[1] = at(1300, PLAYLIST_FAVORITES);
+        assert_eq!(day.take_due(12, 501), None);
+        day.times[0] = at(420, MONITOR_PLAYLIST_ALL);
+        assert_eq!(day.take_due(12, 502).as_deref(), Some(MONITOR_PLAYLIST_ALL));
+        day.enabled = false;
+        assert_eq!(day.take_due(13, 1301), None);
+    }
+
+    #[test]
+    fn days_are_counted_over_months_and_leap_years() {
+        for ((y, m, d), (y2, m2, d2)) in [
+            ((2026, 12, 31), (2027, 1, 1)),
+            ((2027, 2, 28), (2027, 3, 1)),
+            ((2028, 2, 28), (2028, 2, 29)),
+            ((2028, 2, 29), (2028, 3, 1)),
+            ((2027, 4, 30), (2027, 5, 1)),
+        ] {
+            assert_eq!(
+                day_number(y2, m2, d2) - day_number(y, m, d),
+                1,
+                "{y}-{m}-{d}"
+            );
+        }
+        assert_eq!(day_number(2028, 1, 1) - day_number(2027, 1, 1), 365);
     }
 
     #[test]

@@ -4572,6 +4572,8 @@
 
   const PL_ALL = "__all__";
   const PL_FAVORITES = "__favorites__";
+  /** Not a list: the page that says which one plays when. */
+  const PL_TIMES = "__times__";
   // `open` is the list being looked at, `adding` that wallpapers are being picked for it.
   const pl = { open: null, adding: false, renaming: false, query: "", timeChosen: false };
 
@@ -4618,6 +4620,114 @@
 
   const perMonitor = () => (state.monitors || []).length > 1
     && String(state.settings.displayMode || "per_monitor").toLowerCase() === "per_monitor";
+
+  function clockText(minute) {
+    const at = new Date(2000, 0, 1, Math.floor(minute / 60), minute % 60);
+    try {
+      return at.toLocaleTimeString(state.language || undefined, { hour: "2-digit", minute: "2-digit" });
+    } catch (_) {
+      return at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    }
+  }
+
+  /** What the time of day brings next, or "". */
+  function nextTimeSentence() {
+    const day = state.settings.dayPlaylists || {};
+    const times = day.times || [];
+    if (!day.enabled || !times.length) return "";
+    const now = new Date();
+    const minute = now.getHours() * 60 + now.getMinutes();
+    const next = times.find((entry) => entry.minute > minute) || times[0];
+    return ` ${t("playlists.nextAt", "\"{name}\" comes at {time}.", { name: listName(next.playlistId), time: clockText(next.minute) })}`;
+  }
+
+  function saveDayTimes(enabled, times) {
+    state.settings.dayPlaylists = { ...state.settings.dayPlaylists, enabled, times: [...times].sort((a, b) => a.minute - b.minute) };
+    post({ cmd: "saveDayPlaylists", enabled, times: state.settings.dayPlaylists.times });
+    renderPlaylistsManager();
+  }
+
+  function renderDayTimes() {
+    const page = document.getElementById("pl-times");
+    page.hidden = pl.open !== PL_TIMES;
+    // A time being typed stays; state arrives meanwhile.
+    if (page.hidden || page.contains(document.activeElement) && document.activeElement.type === "time") return;
+    const day = state.settings.dayPlaylists || { enabled: false, times: [] };
+    const times = day.times || [];
+    const toggle = document.createElement("label");
+    toggle.className = "pl-times-on";
+    const words = document.createElement("span");
+    words.textContent = t("playlists.timesOn", "Change the playlist by the time of day");
+    const box = document.createElement("span");
+    box.className = "win-toggle";
+    const check = document.createElement("input");
+    check.type = "checkbox";
+    check.checked = Boolean(day.enabled);
+    check.addEventListener("change", () => saveDayTimes(check.checked, times));
+    const track = document.createElement("span");
+    track.className = "win-toggle-track";
+    box.append(check, track);
+    toggle.append(words, box);
+
+    const rows = times.map((entry, at) => {
+      const row = document.createElement("div");
+      row.className = "pl-time";
+      const time = document.createElement("input");
+      time.type = "time";
+      time.className = "win-input";
+      time.required = true;
+      time.value = `${String(Math.floor(entry.minute / 60)).padStart(2, "0")}:${String(entry.minute % 60).padStart(2, "0")}`;
+      time.setAttribute("aria-label", t("playlists.from", "From"));
+      // Only when it is typed to the end: each digit on its own would switch the wallpaper.
+      time.addEventListener("blur", () => {
+        const [h, m] = time.value.split(":").map(Number);
+        const minute = h * 60 + m;
+        if (!Number.isFinite(minute) || minute === entry.minute) { setTimeout(renderDayTimes); return; }
+        if (times.some((other) => other !== entry && other.minute === minute)) {
+          showToast("error", t("playlists.timeTaken", "There is already a playlist for {time}", { time: clockText(minute) }));
+          setTimeout(renderDayTimes);
+          return;
+        }
+        setTimeout(() => saveDayTimes(day.enabled, times.map((other) => (other === entry ? { ...entry, minute } : other))));
+      });
+      time.addEventListener("keydown", (e) => {
+        e.stopPropagation();
+        if (e.key === "Enter") time.blur();
+      });
+      const list = document.createElement("select");
+      list.className = "win-select";
+      list.setAttribute("aria-label", t("inspector.playlist", "Playlist"));
+      for (const id of [PL_ALL, PL_FAVORITES, ...state.playlistsDraft.map((p) => p.id), ...state.folders.map((f) => f.id)]) {
+        list.add(new Option(`${listName(id)} (${listWallpapers(id).length})`, id));
+      }
+      list.value = entry.playlistId;
+      list.addEventListener("change", () => saveDayTimes(day.enabled, times.map((other) => (other === entry ? { ...entry, playlistId: list.value } : other))));
+      const remove = plButton("win-btn btn-sm", "\u00D7", () => saveDayTimes(day.enabled, times.filter((other) => other !== entry)));
+      remove.title = t("common.remove", "Remove");
+      remove.setAttribute("aria-label", `${t("common.remove", "Remove")}: ${clockText(entry.minute)}`);
+      row.append(time, list, remove);
+      if (!listWallpapers(entry.playlistId).length) {
+        const note = document.createElement("span");
+        note.className = "pl-hint";
+        note.textContent = t("playlists.timeEmpty", "Empty, so it is passed over.");
+        row.append(note);
+      }
+      row.dataset.at = String(at);
+      return row;
+    });
+    const add = plButton("win-btn", `+ ${t("playlists.addTime", "Add a time")}`, () => {
+      const taken = new Set(times.map((entry) => entry.minute));
+      let minute = [420, 1140, 1380, 720].find((m) => !taken.has(m));
+      if (minute === undefined) for (minute = 0; taken.has(minute); minute += 15);
+      const used = new Set(times.map((entry) => entry.playlistId));
+      const lists = [...state.playlistsDraft, ...state.folders].map((l) => l.id);
+      const playlistId = lists.find((id) => !used.has(id)) || lists[0] || PL_ALL;
+      saveDayTimes(times.length ? day.enabled : true, [...times, { minute, playlistId }]);
+    });
+    const note = document.createElement("p");
+    note.textContent = t("playlists.timesNote", "Each one plays from its time until the next. A playlist you start yourself stays until then too.");
+    page.replaceChildren(toggle, ...rows, add, note);
+  }
 
   function savePlaylistItems() {
     post({ cmd: "savePlaylists", playlists: state.playlistsDraft, active_playlist_id: state.activePlaylistIdDraft });
@@ -4706,6 +4816,15 @@
       ...state.playlistsDraft.map((p) => entry(p.id)),
       plButton("pl-list pl-new", `+ ${t("playlists.new", "New playlist")}`, () => newPlaylist([])));
     if (state.folders.length) nav.append(heading(t("ctx.folders", "Folders")), ...state.folders.map((f) => entry(f.id)));
+    const times = plButton("pl-list pl-list-times", "", () => openList(PL_TIMES));
+    times.classList.toggle("is-open", pl.open === PL_TIMES);
+    times.setAttribute("aria-current", String(pl.open === PL_TIMES));
+    const label = document.createElement("span");
+    label.textContent = t("playlists.times", "By time of day");
+    const on = document.createElement("small");
+    on.textContent = (state.settings.dayPlaylists || {}).enabled ? t("playlists.on", "On") : "";
+    times.append(label, on);
+    nav.append(times);
   }
 
   function renderPlaylistHead() {
@@ -4715,6 +4834,12 @@
     if (pl.renaming && typing && typing.dataset.list === pl.open) return;
     const list = wallpaperList(pl.open);
     head.replaceChildren();
+    if (pl.open === PL_TIMES) {
+      const title = document.createElement("h3");
+      title.textContent = t("playlists.times", "By time of day");
+      head.append(title);
+      return;
+    }
     if (pl.renaming && list) {
       const field = document.createElement("input");
       field.type = "text";
@@ -4933,7 +5058,7 @@
     renderOledCare();
     if (!state.settings) return;
     renderPerDisplayPlaylists();
-    if (pl.open === null || !(pl.open === PL_ALL || pl.open === PL_FAVORITES || wallpaperList(pl.open))) {
+    if (pl.open === null || !([PL_ALL, PL_FAVORITES, PL_TIMES].includes(pl.open) || wallpaperList(pl.open))) {
       const playing = playingOn(null).id;
       pl.open = playing === "__off__" ? PL_ALL : playing;
       pl.adding = false;
@@ -4951,6 +5076,21 @@
     now.textContent = own
       ? state.monitors.map((m) => `${m.label}: ${playingSentence(playingOn(m.deviceName))}`).join("\n")
       : playingSentence(playingOn(null));
+    const next = nextTimeSentence();
+    // "Changes only when you change it" would not be true then.
+    if (next && !own && !playingOn(null).minutes) now.textContent = next.trim();
+    else now.textContent += next;
+    const timesOpen = pl.open === PL_TIMES;
+    document.getElementById("pl-bar").hidden = timesOpen;
+    document.getElementById("pl-items").hidden = timesOpen;
+    renderDayTimes();
+    if (timesOpen) {
+      document.getElementById("pl-hint").hidden = true;
+      document.getElementById("pl-search").hidden = true;
+      renderPlaylistNames();
+      renderPlaylistHead();
+      return;
+    }
 
     const count = listWallpapers(pl.open).length;
     document.getElementById("pl-play").disabled = count === 0;

@@ -274,6 +274,11 @@ pub enum UiRequest {
         /// Minutes between wallpapers (`0` = only by hand).
         interval_minutes: u32,
     },
+    /// Change which playlist plays from when in the day.
+    SaveDayPlaylists {
+        enabled: bool,
+        times: Vec<frame_scene::PlaylistTime>,
+    },
     /// Change how long one wallpaper may stay on an OLED display.
     #[serde(rename_all = "camelCase")]
     SaveOledCare {
@@ -1078,6 +1083,7 @@ pub struct UiSettingsDto {
     pub monitor_playlists: BTreeMap<String, MonitorPlaylistConfig>,
     /// Longest time one wallpaper stays on an OLED display.
     pub oled_care: frame_scene::OledCare,
+    pub day_playlists: frame_scene::DayPlaylists,
     /// Number of wallpapers currently hidden from the Installed library (#77).
     pub hidden_count: usize,
     /// Prefer discrete/high-performance GPU.
@@ -1163,6 +1169,7 @@ impl From<&AppSettings> for UiSettingsDto {
             active_playlist_id: s.active_playlist_id.clone(),
             monitor_playlists: s.monitor_playlists.clone(),
             oled_care: s.oled_care.clone(),
+            day_playlists: s.day_playlists.clone(),
             hidden_count: s.hidden_wallpapers.len(),
             high_perf_gpu: s.high_perf_gpu,
             single_decode_clone: s.single_decode_clone,
