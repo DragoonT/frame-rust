@@ -337,6 +337,14 @@ fn menu_texts(language: &str) -> Menu {
                 "Убрать виджет",
                 "Открыть frame-rust",
             ),
+            "fr" => (
+                "Verrouiller",
+                "Déverrouiller",
+                "Garder au premier plan",
+                "Taille",
+                "Retirer le widget",
+                "Ouvrir frame-rust",
+            ),
             "ar" => (
                 "قفل",
                 "إلغاء القفل",
