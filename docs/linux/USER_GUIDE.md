@@ -143,6 +143,11 @@ Plasma wallpaper plugin so that icons stay visible and Plasma handles desktop cl
 The plugin uses a private Wayland display. If it is unavailable, the worker stops before
 creating any windows.
 
+With **Smooth transition** enabled in Frame's settings, the Plasma plugin keeps the
+last frame of the previous wallpaper while the new one fades in over 700 ms. Each
+display switches independently. Use the plugin from the same build as the app.
+Older plugins still switch immediately.
+
 Mouse hover is experimental. Web and scene wallpapers can follow the pointer over the
 exposed desktop. Plasma keeps clicks, dragging and scrolling. Hover support depends on
 the Plasma version and desktop layout. Some wallpapers keep their last pointer position

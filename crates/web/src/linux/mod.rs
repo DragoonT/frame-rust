@@ -97,7 +97,8 @@ pub(crate) fn init_gtk() -> Result<()> {
     }
     gtk::gdk::set_allowed_backends("wayland");
     // GTK3 takes the Wayland app id from the program name, before any window is realised.
-    glib::set_prgname(Some(APP_ID));
+    let plasma_id = std::env::var("FRAME_PLASMA_APP_ID").ok();
+    glib::set_prgname(Some(plasma_id.as_deref().unwrap_or(APP_ID)));
     gtk::init().map_err(|e| WebError::WebView(format!("GTK initialisation failed: {e}")))
 }
 

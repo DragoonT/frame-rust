@@ -117,7 +117,7 @@
   };
 
   /** Applies Linux wording and defaults once the backend reports `platform: "linux"`. */
-  function applyPlatform(platform) {
+  function applyPlatform(platform, plasma) {
     const root = document.documentElement;
     if (platform !== "linux" || root.dataset.platform === "linux") return;
     root.dataset.platform = "linux";
@@ -128,6 +128,7 @@
     }
     for (const el of document.querySelectorAll("[data-linux-only]")) el.hidden = false;
     for (const el of document.querySelectorAll("[data-windows-only]")) el.hidden = true;
+    document.getElementById("set-smooth-transition").closest(".win-setting-card").hidden = !plasma;
     // Spanning one wallpaper across monitors is not supported on Linux yet.
     for (const el of document.querySelectorAll('[data-display-mode="span"]')) el.hidden = true;
     const cmd = document.querySelector(".yt-cmd-chip");
@@ -718,7 +719,7 @@
   });
 
   window.__frameReceiveState = function (snapshot) {
-    applyPlatform(snapshot.settings && snapshot.settings.platform);
+    applyPlatform(snapshot.settings?.platform, snapshot.settings?.plasma);
     if (snapshot.accent) applyWindowsAccent(snapshot.accent);
     state.library = snapshot.library || [];
     state.scannedRoots = snapshot.scannedRoots || [];
