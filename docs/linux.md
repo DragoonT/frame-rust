@@ -212,6 +212,11 @@ image file that shows no picture at all (damaged, audio only, or a format
 `libmpv` cannot decode) is an error: the worker exits with status 1 without
 signalling the event.
 
+With `--live-changes` a worker reads its volume and mute from stdin while it
+runs, one line of JSON per change, such as
+`{"sound":{"volume":40,"muted":false}}`. It skips lines that it does not know.
+The manager uses this for wallpapers that it starts with sound.
+
 Animated WebP is shown through the web view, because `libmpv` cannot decode it.
 It therefore needs WebKitGTK and uses more memory than other media, ignores
 `--speed` and `--fps`, and keeps a copy of the file under

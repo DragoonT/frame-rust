@@ -1157,6 +1157,17 @@ impl AppSettings {
         (eff_vol, eff_muted)
     }
 
+    /// Whether `other` differs in nothing but the master volume and mute.
+    #[must_use]
+    pub fn same_but_for_sound(&self, other: &Self) -> bool {
+        let other = Self {
+            master_volume: self.master_volume,
+            muted: self.muted,
+            ..other.clone()
+        };
+        *self == other
+    }
+
     /// Returns the saved per-wallpaper alignment & playback speed override (default `cover`, `1.0`).
     #[must_use]
     pub fn display_override_for_path(&self, wallpaper_path: &Path) -> WallpaperDisplayOverride {
@@ -1696,6 +1707,20 @@ mod tests {
         );
 
         let _ = fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn only_volume_and_mute_reach_a_running_wallpaper() {
+        let before = AppSettings::default();
+        let mut after = AppSettings {
+            master_volume: 10,
+            muted: true,
+            ..before.clone()
+        };
+        assert!(after.same_but_for_sound(&before));
+        // Workers read the other sound settings when they start.
+        after.mute_on_other_audio = !before.mute_on_other_audio;
+        assert!(!after.same_but_for_sound(&before));
     }
 
     #[test]
