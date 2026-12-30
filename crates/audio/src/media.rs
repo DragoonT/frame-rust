@@ -29,8 +29,8 @@ pub use crate::media_types::{
 /// Hard ceiling on SMTC thumbnail payloads (4 MiB) to bound memory usage.
 const MAX_THUMBNAIL_BYTES: u64 = 4 * 1024 * 1024;
 /// Number of extra poll ticks to retry reading artwork when an app updates its title before
-/// publishing the matching cover thumbnail.
-const MAX_THUMBNAIL_RETRIES: u8 = 3;
+/// publishing the matching cover thumbnail (or temporarily exposes its browser icon).
+const MAX_THUMBNAIL_RETRIES: u8 = 8;
 /// Minimum spacing between artwork retry polls so unrelated WinRT push events (e.g. timeline
 /// ticks) do not exhaust `MAX_THUMBNAIL_RETRIES` in <150 ms.
 const ARTWORK_RETRY_INTERVAL: Duration = Duration::from_millis(200);
@@ -244,6 +244,7 @@ struct ArtworkCache {
     retries_left: u8,
     awaiting_new_art: bool,
     last_retry_at: Option<Instant>,
+    last_rejected_icon: Option<(u64, String)>,
 }
 
 impl ArtworkCache {
@@ -254,6 +255,23 @@ impl ArtworkCache {
         self.retries_left = 0;
         self.awaiting_new_art = false;
         self.last_retry_at = None;
+        self.last_rejected_icon = None;
+    }
+
+    fn is_rejected_icon(&mut self, bytes: &[u8], source_app_id: &str) -> bool {
+        let hash = crate::cover::hash(bytes);
+        if self
+            .last_rejected_icon
+            .as_ref()
+            .is_some_and(|(h, src)| *h == hash && src == source_app_id)
+        {
+            return true;
+        }
+        if crate::cover::is_browser_app_icon(bytes, source_app_id) {
+            self.last_rejected_icon = Some((hash, source_app_id.to_string()));
+            return true;
+        }
+        false
     }
 
     fn is_actively_retrying(&self) -> bool {
@@ -863,7 +881,8 @@ fn query_current_media(
         if art_cache.needs_fetch_at(snap.has_track_info(), same_track, media_props_changed, now) {
             let next_bytes = props
                 .as_ref()
-                .and_then(|p| read_thumbnail_bytes(p, stop_flag));
+                .and_then(|p| read_thumbnail_bytes(p, stop_flag))
+                .filter(|bytes| !art_cache.is_rejected_icon(bytes, &snap.source_app_id));
             art_cache.apply_fetched(next_bytes);
         }
         snap.thumbnail_bytes = art_cache.bytes.clone();
