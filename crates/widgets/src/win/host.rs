@@ -313,6 +313,14 @@ fn menu_texts(language: &str) -> Menu {
                 "Widget'ı kaldır",
                 "frame-rust'ı aç",
             ),
+            "zh" if language.eq_ignore_ascii_case("zh-TW") => (
+                "鎖定",
+                "解除鎖定",
+                "永遠在最上層",
+                "大小",
+                "移除小工具",
+                "開啟 frame-rust",
+            ),
             "zh" => (
                 "锁定",
                 "解锁",
@@ -327,6 +335,14 @@ fn menu_texts(language: &str) -> Menu {
                 "Siempre visible",
                 "Tamaño",
                 "Quitar widget",
+                "Abrir frame-rust",
+            ),
+            "pt" => (
+                "Bloquear",
+                "Desbloquear",
+                "Manter à frente",
+                "Tamanho",
+                "Remover widget",
                 "Abrir frame-rust",
             ),
             "ru" => (
