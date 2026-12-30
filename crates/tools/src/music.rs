@@ -553,6 +553,8 @@ pub(crate) fn cmd_run_music(args: &[String]) -> Result<(), String> {
             ),
         exclude_browsers,
     );
+    #[cfg(windows)]
+    smtc_monitor.set_on_change(host.wake_callback());
     // Audio capture is also needed when the selected background scene reads audio uniforms.
     let scene_needs_audio = !settings.sound_reaction_off
         && bundle_opt
