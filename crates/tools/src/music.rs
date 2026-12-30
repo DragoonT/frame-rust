@@ -1048,6 +1048,9 @@ pub(crate) fn cmd_run_music(args: &[String]) -> Result<(), String> {
                             }
                             smtc_monitor.send_transport(MediaTransportCommand::Next);
                         }
+                        MusicControlButton::Shuffle => {
+                            smtc_monitor.send_transport(MediaTransportCommand::ToggleShuffle);
+                        }
                         MusicControlButton::Repeat => {
                             let snap = switch_grace.delivered_or(smtc_monitor.latest());
                             let enabled = repeat.toggle(&snap, Instant::now());

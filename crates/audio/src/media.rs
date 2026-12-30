@@ -22,6 +22,7 @@ use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninit
 
 use crate::cover::MediaCover;
 mod spotify;
+mod vlc;
 pub use crate::media_types::{
     MediaMetadataSnapshot, MediaPlaybackState, MediaSourceFilter, MediaTransportCommand,
 };
@@ -508,6 +509,9 @@ fn smtc_worker_loop(
         // Process any queued desktop transport button clicks immediately before polling state.
         if let Some(ref mgr) = manager {
             while let Some(cmd) = cmd_queue.lock().ok().and_then(|mut q| q.pop_front()) {
+                if last_sent.is_vlc_fallback() {
+                    continue;
+                }
                 if let Some((session, _, _)) =
                     select_active_session(mgr, source_filter, exclude_browsers)
                 {
@@ -560,6 +564,18 @@ fn smtc_worker_loop(
         if need_resub {
             session_sub = active_session
                 .map(|sess| SessionEventSubscription::attach(sess, wake, &media_props_dirty));
+        }
+        if vlc::should_probe(source_filter, &snap)
+            && let Some(title) = vlc::playing_title()
+        {
+            art_cache.clear();
+            snap = MediaMetadataSnapshot {
+                title,
+                source_app_id: "vlc.exe:caption".into(),
+                state: MediaPlaybackState::Playing,
+                thumbnail_rev: art_cache.rev,
+                ..Default::default()
+            };
         }
         if snap.thumbnail_rev != last_sent.thumbnail_rev {
             let image = snap.thumbnail_bytes.as_deref();
@@ -669,6 +685,14 @@ fn read_playback_state(session: &GlobalSystemMediaTransportControlsSession) -> M
         .unwrap_or(MediaPlaybackState::Stopped)
 }
 
+fn shuffle_state(session: &GlobalSystemMediaTransportControlsSession) -> Option<bool> {
+    let info = session.GetPlaybackInfo().ok()?;
+    if !info.Controls().ok()?.IsShuffleEnabled().ok()? {
+        return None;
+    }
+    info.IsShuffleActive().ok()?.Value().ok()
+}
+
 fn execute_transport(
     session: &GlobalSystemMediaTransportControlsSession,
     cmd: MediaTransportCommand,
@@ -678,6 +702,8 @@ fn execute_transport(
         MediaTransportCommand::Previous => session.TrySkipPreviousAsync().ok(),
         MediaTransportCommand::PlayPause => session.TryTogglePlayPauseAsync().ok(),
         MediaTransportCommand::Next => session.TrySkipNextAsync().ok(),
+        MediaTransportCommand::ToggleShuffle => shuffle_state(session)
+            .and_then(|active| session.TryChangeShuffleActiveAsync(!active).ok()),
         MediaTransportCommand::SetRepeat(enabled) => {
             let mode = if enabled {
                 windows::Media::MediaPlaybackAutoRepeatMode::Track
@@ -844,6 +870,7 @@ fn query_current_media(
     let mut snap = MediaMetadataSnapshot {
         source_app_id,
         state,
+        shuffle: shuffle_state(&session),
         position_sec,
         duration_sec,
         ..MediaMetadataSnapshot::default()
