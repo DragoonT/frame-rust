@@ -501,6 +501,53 @@ const WORDS: &[(&str, [&str; 8])] = &[
 /// `key` in `language` (`tr`, `zh-CN`, ...), English when the language is not one of the app's.
 #[must_use]
 pub fn word(language: &str, key: &str) -> Option<&'static str> {
+    if language.split(['-', '_']).next() == Some("pt") {
+        return Some(match key {
+            "processor" => "Processador",
+            "memory" => "Memória",
+            "graphics" => "Placa de vídeo",
+            "disk" => "Disco",
+            "free" => "livre",
+            "used" => "usado",
+            "network" => "Rede",
+            "download" => "Download",
+            "upload" => "Upload",
+            "battery" => "Bateria",
+            "charging" => "Carregando",
+            "noBattery" => "Sem bateria",
+            "uptime" => "Ligado há",
+            "nothingPlaying" => "Nada em reprodução",
+            "playing" => "Reproduzindo",
+            "paused" => "Pausado",
+            "days" => "dias",
+            "hours" => "horas",
+            "minutes" => "minutos",
+            "today" => "Hoje",
+            "week" => "Semana",
+            "month" => "Mês",
+            "year" => "Ano",
+            "day" => "Dia",
+            "until" => "até",
+            "newYear" => "Ano-Novo",
+            "feels" => "Sensação térmica",
+            "humidity" => "Umidade",
+            "wind" => "Vento",
+            "sunrise" => "Nascer do sol",
+            "sunset" => "Pôr do sol",
+            "moon" => "Lua",
+            "total" => "Total",
+            "waiting" => "Aguardando previsão do tempo",
+            "clear" => "Céu limpo",
+            "partly" => "Parcialmente nublado",
+            "cloudy" => "Nublado",
+            "fog" => "Neblina",
+            "drizzle" => "Garoa",
+            "rain" => "Chuva",
+            "snow" => "Neve",
+            "storm" => "Tempestade",
+            _ => return None,
+        });
+    }
     let column = match language.split(['-', '_']).next().unwrap_or("") {
         "tr" => 1,
         "es" => 2,
@@ -529,5 +576,7 @@ mod tests {
         assert_eq!(word("fr-CH", "rain"), Some("Pluie"));
         assert_eq!(word("de-DE", "rain"), Some("Rain"));
         assert_eq!(word("tr", "nonsense"), None);
+        assert_eq!(word("pt-BR", "rain"), Some("Chuva"));
+        assert_eq!(word("pt-BR", "nonsense"), None);
     }
 }

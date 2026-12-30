@@ -8,7 +8,14 @@
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-use crate::protocol::{AR_JSON, ES_JSON, FA_JSON, FR_JSON, RU_JSON, TR_JSON, ZH_CN_JSON};
+use crate::protocol::{
+    AR_JSON, ES_JSON, FA_JSON, FR_JSON, PT_BR_JSON, RU_JSON, TR_JSON, ZH_CN_JSON,
+};
+
+fn pt_br_catalog() -> &'static HashMap<String, String> {
+    static CATALOG: OnceLock<HashMap<String, String>> = OnceLock::new();
+    CATALOG.get_or_init(|| serde_json::from_str(PT_BR_JSON).expect("valid pt-BR catalog"))
+}
 
 fn zh_cn_catalog() -> &'static HashMap<String, String> {
     static CATALOG: OnceLock<HashMap<String, String>> = OnceLock::new();
@@ -56,6 +63,7 @@ pub fn tr(language: &str, key: &str) -> Option<&'static str> {
         "zh-CN" => zh_cn_catalog().get(key).map(String::as_str),
         "tr" => tr_catalog().get(key).map(String::as_str),
         "es" => es_catalog().get(key).map(String::as_str),
+        "pt-BR" => pt_br_catalog().get(key).map(String::as_str),
         "ar" => ar_catalog().get(key).map(String::as_str),
         "fa" => fa_catalog().get(key).map(String::as_str),
         "fr" => fr_catalog().get(key).map(String::as_str),
@@ -70,6 +78,7 @@ fn linux_text(language: &str, key: &str) -> Option<&'static str> {
     let catalog = match language {
         "zh-CN" => zh_cn_catalog(),
         "tr" => tr_catalog(),
+        "pt-BR" => pt_br_catalog(),
         "fa" => fa_catalog(),
         "fr" => fr_catalog(),
         "ru" => ru_catalog(),
@@ -259,11 +268,33 @@ mod tests {
             ("fa", fa_catalog()),
             ("fr", fr_catalog()),
             ("ru", ru_catalog()),
+            ("pt-BR", pt_br_catalog()),
         ] {
             assert!(
                 catalog.contains_key("prop.schemeColor"),
                 "{language} catalog misses prop.schemeColor"
             );
         }
+    }
+
+    #[test]
+    fn brazilian_portuguese_catalog_has_all_keys_and_placeholders() {
+        fn placeholders(text: &str) -> std::collections::BTreeSet<&str> {
+            text.split('{')
+                .skip(1)
+                .filter_map(|rest| rest.split_once('}').map(|(name, _)| name))
+                .collect()
+        }
+        let source = es_catalog();
+        let translated = pt_br_catalog();
+        assert_eq!(source.len() + 4, translated.len());
+        for (key, text) in source {
+            let value = translated
+                .get(key)
+                .unwrap_or_else(|| panic!("missing pt-BR key: {key}"));
+            assert_eq!(placeholders(value), placeholders(text), "{key}");
+        }
+        assert_eq!(tr("pt-BR", "tray.exit"), Some("Sair"));
+        assert_eq!(tr_or("pt-BR", "missing.key", "Fallback"), "Fallback");
     }
 }

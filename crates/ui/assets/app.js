@@ -2,7 +2,7 @@
   "use strict";
 
   const DEFAULT_LANGUAGE = "en";
-  const SUPPORTED_LANGUAGES = new Set(["en", "zh-CN", "tr", "es", "ar", "fa", "fr", "ru"]);
+  const SUPPORTED_LANGUAGES = new Set(["en", "zh-CN", "tr", "es", "ar", "fa", "fr", "ru", "pt-BR"]);
   const RTL_LANGUAGES = new Set(["ar", "fa"]);
   const i18n = {
     language: DEFAULT_LANGUAGE,
@@ -218,6 +218,11 @@
       saved.ariaLabel = el.getAttribute("aria-label") || "";
       i18n.defaults.set(el, saved);
     }
+    for (const el of document.querySelectorAll("[data-i18n-alt]")) {
+      const saved = i18n.defaults.get(el) || {};
+      saved.alt = el.getAttribute("alt") || "";
+      i18n.defaults.set(el, saved);
+    }
   }
 
   function applyTranslations() {
@@ -249,6 +254,10 @@
         "aria-label",
         t(el.dataset.i18nAriaLabel, saved.ariaLabel != null ? saved.ariaLabel : (el.getAttribute("aria-label") || ""))
       );
+    }
+    for (const el of document.querySelectorAll("[data-i18n-alt]")) {
+      const saved = i18n.defaults.get(el) || {};
+      el.setAttribute("alt", t(el.dataset.i18nAlt, saved.alt != null ? saved.alt : (el.getAttribute("alt") || "")));
     }
     renderSetupNotice();
     if (typeof window.__frameYouTubeLanguageChanged === "function") {
