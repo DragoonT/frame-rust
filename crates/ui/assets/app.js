@@ -4231,7 +4231,7 @@
   // These controls save as soon as they change, so they always show the saved value.
   const INSTANT_SETTINGS = [
     "set-start-windows", "set-playlist-interval",
-    "set-playlist-shuffle", "set-playlist-on-start",
+    "set-playlist-shuffle", "set-playlist-on-start", "set-hide-we-presets",
   ];
 
   function settingsFields() {
@@ -4342,6 +4342,7 @@
     fillRotationTimes(document.getElementById("set-playlist-interval"), String(state.settings.playlistIntervalMinutes || 0));
     document.getElementById("set-playlist-shuffle").checked = Boolean(state.settings.playlistShuffle);
     document.getElementById("set-playlist-on-start").checked = Boolean(state.settings.playlistChangeOnStart);
+    document.getElementById("set-hide-we-presets").checked = Boolean(state.settings.hideWePresets);
     const volInp = document.getElementById("set-volume");
     volInp.value = String(state.settings.masterVolume);
     updateSliderFill(volInp);
@@ -6197,6 +6198,9 @@
     }
     document.getElementById("btn-browse-dir").addEventListener("click", () => post({ cmd: "browseFolder", target: "extraDir" }));
     document.getElementById("btn-we-import").addEventListener("click", () => post({ cmd: "importWallpaperEngine" }));
+    document.getElementById("set-hide-we-presets").addEventListener("change", (e) => {
+      post({ cmd: "hideWePresets", hide: e.target.checked });
+    });
     const restoreHiddenBtn = document.getElementById("btn-restore-hidden");
     if (restoreHiddenBtn) {
       restoreHiddenBtn.addEventListener("click", () => post({ cmd: "restoreHiddenWallpapers" }));

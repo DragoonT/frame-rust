@@ -2836,6 +2836,12 @@ impl UiApp {
                     ),
                 }));
             }
+            UiRequest::HideWePresets { hide } => {
+                self.settings.hide_we_presets = hide;
+                self.save_settings();
+                self.rescan_library();
+                self.push_state_to_ui(None);
+            }
             UiRequest::FindSound { paths } => {
                 let tx = self.sound_tx.clone();
                 std::thread::spawn(move || {

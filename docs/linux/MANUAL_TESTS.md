@@ -166,6 +166,7 @@ Use synthetic or locally owned interactive wallpapers for these manual checks.
 | Wallpaper properties, alignment, speed, volume | Change the running wallpaper |
 | **Color & Tone** on a scene, video and web wallpaper | Change the running wallpaper; **Reset** restores it |
 | Hide a wallpaper that plays on one display, then **Restore All** in Settings | Only that display stops; the item comes back |
+| **Hide the wallpapers that come with Wallpaper Engine** on and off, while one of them plays | They leave the library at once and come back; the one that plays goes on |
 | **Filter Results**, **With Sound** | Wallpapers with sound of their own or added music; no video with an empty sound track |
 
 ## Displays (use real monitors when you can)
