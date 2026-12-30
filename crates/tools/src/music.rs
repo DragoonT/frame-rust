@@ -838,7 +838,10 @@ pub(crate) fn cmd_run_music(args: &[String]) -> Result<(), String> {
                 }
                 bundle.renderer.set_hovered_control(hovered);
                 // Keep hover feedback active in IDLE, but ignore clicks and emit no commands.
-                if clicked && bundle.renderer.has_track_info() && let Some(btn) = hovered {
+                if clicked
+                    && bundle.renderer.has_track_info()
+                    && let Some(btn) = hovered
+                {
                     match btn {
                         MusicControlButton::Previous => {
                             if repeat.cancel_on_manual_skip() {

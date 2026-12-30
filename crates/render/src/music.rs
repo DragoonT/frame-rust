@@ -732,12 +732,16 @@ impl MusicRenderer {
             self.last_thumbnail_rev = snap.thumbnail_rev;
             self.apply_thumbnail(gpu, snap.thumbnail_bytes.as_deref(), &snap.source_app_id);
         }
+        let was_playing = self.is_playing();
         let entering_idle = self.media.has_track_info() && !snap.has_track_info();
         self.media = snap;
         self.media_synced_at = now;
         if entering_idle {
             self.play_ease = 0.0;
             self.physics = VizPhysics::default();
+            self.spectrum = AudioSpectrumSnapshot::SILENT;
+        } else if was_playing && !self.is_playing() {
+            self.spectrum = AudioSpectrumSnapshot::SILENT;
         }
         if meta_changed || pos_jumped || thumb_changed {
             self.needs_redraw = true;
@@ -844,6 +848,7 @@ impl MusicRenderer {
             // Keep the IDLE vinyl disc, halo, and visualizer completely static.
             self.play_ease = 0.0;
             self.physics = VizPhysics::default();
+            self.spectrum = AudioSpectrumSnapshot::SILENT;
             return;
         }
         let is_playing = self.media.state == MediaPlaybackState::Playing;
@@ -1140,7 +1145,7 @@ impl MusicRenderer {
 
     fn extrapolated_position(&self) -> f64 {
         let mut pos = self.media.position_sec.max(0.0);
-        if self.media.state == MediaPlaybackState::Playing {
+        if self.is_playing() {
             pos += self.media_synced_at.elapsed().as_secs_f64();
         }
         if self.media.duration_sec > 0.0 {
