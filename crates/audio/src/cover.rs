@@ -175,9 +175,24 @@ fn is_browser_app_icon_image(image: &DynamicImage, low_src: &str) -> bool {
         *rgba.get_pixel(1, h - 2),
         *rgba.get_pixel(w - 2, h - 2),
     ];
-    // Real square album covers are opaque; browser app icons use transparent corners.
+    // Real square album covers are opaque; browser app icons sit on a transparent padded canvas.
+    // Require the outer 2px border to be transparent too so circular artwork touching the edges
+    // or square covers with cut-out corners are not falsely rejected.
     if corners.iter().all(|p| p[3] < 32) {
-        return true;
+        let outer_transparent = (0..w).all(|x| {
+            rgba.get_pixel(x, 0)[3] < 32
+                && rgba.get_pixel(x, 1)[3] < 32
+                && rgba.get_pixel(x, h - 2)[3] < 32
+                && rgba.get_pixel(x, h - 1)[3] < 32
+        }) && (0..h).all(|y| {
+            rgba.get_pixel(0, y)[3] < 32
+                && rgba.get_pixel(1, y)[3] < 32
+                && rgba.get_pixel(w - 2, y)[3] < 32
+                && rgba.get_pixel(w - 1, y)[3] < 32
+        });
+        if outer_transparent {
+            return true;
+        }
     }
     // Guard against Chrome's logo flattened onto pure black corners.
     if (low_src.contains("chrome") || low_src == "browser")
@@ -202,7 +217,7 @@ fn is_browser_app_icon_image(image: &DynamicImage, low_src: &str) -> bool {
     false
 }
 
-fn hash(bytes: &[u8]) -> u64 {
+pub(crate) fn hash(bytes: &[u8]) -> u64 {
     let mut hasher = DefaultHasher::new();
     bytes.hash(&mut hasher);
     hasher.finish()
@@ -493,7 +508,10 @@ mod tests {
                 image::Rgba([0, 0, 0, 0])
             }
         });
-        assert!(is_browser_app_icon_image(&transparent_icon.into(), "chrome"));
+        assert!(is_browser_app_icon_image(
+            &transparent_icon.into(),
+            "chrome"
+        ));
 
         // Opaque black-corner Chrome signature icon -> rejected.
         let chrome_black = image::RgbaImage::from_fn(128, 128, |x, y| {
@@ -519,5 +537,17 @@ mod tests {
         let real_cover =
             image::RgbaImage::from_fn(256, 256, |x, y| image::Rgba([x as u8, y as u8, 40, 255]));
         assert!(!is_browser_app_icon_image(&real_cover.into(), "chrome"));
+
+        // Circular artwork touching all four edges (transparent corners only) -> kept.
+        let edge_touching = image::RgbaImage::from_fn(128, 128, |x, y| {
+            let dx = x as f32 - 63.5;
+            let dy = y as f32 - 63.5;
+            if dx * dx + dy * dy <= 63.5 * 63.5 {
+                image::Rgba([200, 100, 50, 255])
+            } else {
+                image::Rgba([0, 0, 0, 0])
+            }
+        });
+        assert!(!is_browser_app_icon_image(&edge_touching.into(), "chrome"));
     }
 }

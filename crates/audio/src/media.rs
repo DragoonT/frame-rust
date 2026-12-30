@@ -231,6 +231,7 @@ struct ArtworkCache {
     rev: u64,
     retries_left: u8,
     awaiting_new_art: bool,
+    last_rejected_icon: Option<(u64, String)>,
 }
 
 impl ArtworkCache {
@@ -240,6 +241,23 @@ impl ArtworkCache {
         }
         self.retries_left = 0;
         self.awaiting_new_art = false;
+        self.last_rejected_icon = None;
+    }
+
+    fn is_rejected_icon(&mut self, bytes: &[u8], source_app_id: &str) -> bool {
+        let hash = crate::cover::hash(bytes);
+        if self
+            .last_rejected_icon
+            .as_ref()
+            .is_some_and(|(h, src)| *h == hash && src == source_app_id)
+        {
+            return true;
+        }
+        if crate::cover::is_browser_app_icon(bytes, source_app_id) {
+            self.last_rejected_icon = Some((hash, source_app_id.to_string()));
+            return true;
+        }
+        false
     }
 
     fn needs_fetch(&mut self, has_track: bool, same_track: bool) -> bool {
@@ -269,6 +287,9 @@ impl ArtworkCache {
                 self.retries_left = 0;
                 self.awaiting_new_art = false;
             }
+        }
+        if self.retries_left == 0 {
+            self.awaiting_new_art = false;
         }
     }
 }
@@ -637,7 +658,7 @@ fn query_current_media(
             let next_bytes = props
                 .as_ref()
                 .and_then(|p| read_thumbnail_bytes(p, stop_flag))
-                .filter(|bytes| !crate::cover::is_browser_app_icon(bytes, &snap.source_app_id));
+                .filter(|bytes| !art_cache.is_rejected_icon(bytes, &snap.source_app_id));
             art_cache.apply_fetched(next_bytes);
         }
         snap.thumbnail_bytes = art_cache.bytes.clone();
@@ -693,6 +714,22 @@ mod tests {
         cache.apply_fetched(Some(Arc::clone(&cover_b)));
         assert_eq!(cache.rev, 2);
         assert_eq!(cache.bytes.as_deref(), Some(&[4u8, 5, 6][..]));
+        assert!(!cache.awaiting_new_art);
+        assert!(!cache.needs_fetch(true, true));
+    }
+
+    #[test]
+    fn artwork_cache_clears_awaiting_flag_when_retries_exhaust() {
+        let mut cache = ArtworkCache::default();
+        assert!(cache.needs_fetch(true, false));
+        cache.apply_fetched(None);
+        assert!(cache.awaiting_new_art);
+
+        for _ in 0..MAX_THUMBNAIL_RETRIES {
+            assert!(cache.needs_fetch(true, true));
+            cache.apply_fetched(None);
+        }
+        assert!(!cache.awaiting_new_art);
         assert!(!cache.needs_fetch(true, true));
     }
 }
