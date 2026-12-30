@@ -563,6 +563,7 @@ pub(crate) fn cmd_run_music(args: &[String]) -> Result<(), String> {
             .is_some_and(SceneRenderer::uses_audio);
     let mut audio_capture =
         (render_cfg.visualizer_enabled || scene_needs_audio).then(WasapiLoopbackCapture::start);
+    let mut audio_is_paused = false;
     let mut media_rev = 0u64;
     let mut timeline_rev = 0u64;
 
@@ -737,7 +738,10 @@ pub(crate) fn cmd_run_music(args: &[String]) -> Result<(), String> {
                     }
                     previous_scene_cursor = None;
                     last_scene_tick = None;
-                    if let Some(ref audio) = audio_capture {
+                    if let Some(ref audio) = audio_capture
+                        && !audio_is_paused
+                    {
+                        audio_is_paused = true;
                         audio.set_paused(true);
                     }
                     if let Some(ref bundle) = bundle_opt {
@@ -751,9 +755,6 @@ pub(crate) fn cmd_run_music(args: &[String]) -> Result<(), String> {
             }
             if was_all_paused {
                 was_all_paused = false;
-                if let Some(ref audio) = audio_capture {
-                    audio.set_paused(false);
-                }
                 // Discard mouse clicks made inside fullscreen games/apps while paused.
                 let _ = host.take_raw_left_button_events();
                 let (down, _) = host.poll_left_mouse_button();
@@ -777,13 +778,22 @@ pub(crate) fn cmd_run_music(args: &[String]) -> Result<(), String> {
                 bundle.update_media(latest);
             }
 
+            // Pause WASAPI loopback capture when IDLE or paused (unless a background scene
+            // reacts to audio), and resume immediately when playback starts.
             if let Some(ref audio) = audio_capture {
-                let spectrum = audio.snapshot();
-                if scene_needs_audio && let Some(scene) = &bundle.scene {
-                    scene.set_audio_spectrum(spectrum);
+                let want_audio_paused = !scene_needs_audio && !bundle.renderer.is_playing();
+                if want_audio_paused != audio_is_paused {
+                    audio_is_paused = want_audio_paused;
+                    audio.set_paused(want_audio_paused);
                 }
-                if render_cfg.visualizer_enabled {
-                    bundle.renderer.update_spectrum(spectrum);
+                if !want_audio_paused {
+                    let spectrum = audio.snapshot();
+                    if scene_needs_audio && let Some(scene) = &bundle.scene {
+                        scene.set_audio_spectrum(spectrum);
+                    }
+                    if render_cfg.visualizer_enabled {
+                        bundle.renderer.update_spectrum(spectrum);
+                    }
                 }
             }
 
@@ -829,7 +839,11 @@ pub(crate) fn cmd_run_music(args: &[String]) -> Result<(), String> {
                     );
                 }
                 bundle.renderer.set_hovered_control(hovered);
-                if clicked && let Some(btn) = hovered {
+                // Keep hover feedback active in IDLE, but ignore clicks and emit no commands.
+                if clicked
+                    && bundle.renderer.has_track_info()
+                    && let Some(btn) = hovered
+                {
                     match btn {
                         MusicControlButton::Previous => {
                             if repeat.cancel_on_manual_skip() {
