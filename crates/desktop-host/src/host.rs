@@ -4,8 +4,8 @@
 //! windows, zero-busy-spin waiting, and clean exit restoration.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
@@ -91,7 +91,7 @@ pub struct DesktopHost {
     monitors_cache: Vec<MonitorInfo>,
     moved_behind_icons: u32,
     observer_hwnd: OwnedHwnd,
-    wake_hwnd: Arc<AtomicUsize>,
+    wake_hwnd: Arc<Mutex<Option<isize>>>,
     _observer_class: WindowClassGuard,
     _wts_guard: Option<WtsSessionNotifyGuard>,
     _power_guard: Option<PowerNotifyGuard>,
@@ -223,7 +223,7 @@ impl DesktopHost {
 
         let monitors_cache: Vec<MonitorInfo> =
             windows.iter().map(|w| w.monitor().clone()).collect();
-        let wake_hwnd = Arc::new(AtomicUsize::new(observer_hwnd.as_isize() as usize));
+        let wake_hwnd = Arc::new(Mutex::new(Some(observer_hwnd.as_isize())));
         let mut host = Self {
             config,
             target,
@@ -363,13 +363,23 @@ impl DesktopHost {
     pub fn wake_callback(&self) -> Arc<dyn Fn() + Send + Sync> {
         let hwnd_cell = Arc::clone(&self.wake_hwnd);
         Arc::new(move || {
-            let raw = hwnd_cell.load(Ordering::Acquire);
-            if raw != 0 {
-                // SAFETY: `wake_hwnd` is cleared to 0 in `DesktopHost::drop` before window teardown;
-                // `WM_NULL` is a no-op message that immediately wakes `MsgWaitForMultipleObjectsEx`.
-                unsafe {
-                    let _ = PostMessageW(Some(HWND(raw as *mut _)), WM_NULL, WPARAM(0), LPARAM(0));
-                }
+            let Ok(guard) = hwnd_cell.lock() else {
+                return;
+            };
+            let Some(raw) = *guard else {
+                return;
+            };
+            // SAFETY: Holding `wake_hwnd`'s mutex synchronizes with `DesktopHost::drop`, which
+            // locks it and sets `None` before destroying `observer_hwnd`, so `raw` stays valid
+            // throughout this non-blocking `PostMessageW` call. `WM_NULL` is a no-op message
+            // that immediately wakes `MsgWaitForMultipleObjectsEx`.
+            unsafe {
+                let _ = PostMessageW(
+                    Some(HWND(raw as *mut std::ffi::c_void)),
+                    WM_NULL,
+                    WPARAM(0),
+                    LPARAM(0),
+                );
             }
         })
     }
@@ -631,8 +641,11 @@ impl DesktopHost {
 
 impl Drop for DesktopHost {
     fn drop(&mut self) {
-        // Disarm background wake callbacks before destroying `observer_hwnd`.
-        self.wake_hwnd.store(0, Ordering::Release);
+        // Disarm background wake callbacks and wait for any in-flight `PostMessageW`
+        // to complete before destroying `observer_hwnd`.
+        if let Ok(mut guard) = self.wake_hwnd.lock() {
+            *guard = None;
+        }
         // Clear GWLP_USERDATA before destroying the observer window so `observer_wnd_proc`
         // cannot dereference `self.flags` during `WM_DESTROY`/`WM_NCDESTROY`.
         // SAFETY: Clearing user data on our own valid observer window before teardown.

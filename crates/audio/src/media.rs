@@ -31,6 +31,9 @@ const MAX_THUMBNAIL_BYTES: u64 = 4 * 1024 * 1024;
 /// Number of extra poll ticks to retry reading artwork when an app updates its title before
 /// publishing the matching cover thumbnail.
 const MAX_THUMBNAIL_RETRIES: u8 = 3;
+/// Minimum spacing between artwork retry polls so unrelated WinRT push events (e.g. timeline
+/// ticks) do not exhaust `MAX_THUMBNAIL_RETRIES` in <150 ms.
+const ARTWORK_RETRY_INTERVAL: Duration = Duration::from_millis(200);
 /// Bounded timeout for WinRT async metadata/manager calls so a stalled player cannot hang exit.
 const SMTC_OP_TIMEOUT: Duration = Duration::from_secs(3);
 /// Bounded timeout for WinRT thumbnail stream operations.
@@ -240,6 +243,7 @@ struct ArtworkCache {
     rev: u64,
     retries_left: u8,
     awaiting_new_art: bool,
+    last_retry_at: Option<Instant>,
 }
 
 impl ArtworkCache {
@@ -249,20 +253,48 @@ impl ArtworkCache {
         }
         self.retries_left = 0;
         self.awaiting_new_art = false;
+        self.last_retry_at = None;
     }
 
-    fn needs_fetch(&mut self, has_track: bool, same_track: bool) -> bool {
+    fn is_actively_retrying(&self) -> bool {
+        self.awaiting_new_art && self.retries_left > 0
+    }
+
+    fn next_poll_ms(&self, now: Instant) -> u64 {
+        self.last_retry_at
+            .map(|t| {
+                ARTWORK_RETRY_INTERVAL
+                    .saturating_sub(now.saturating_duration_since(t))
+                    .as_millis()
+                    .clamp(1, ARTWORK_RETRY_INTERVAL.as_millis()) as u64
+            })
+            .unwrap_or(ARTWORK_RETRY_INTERVAL.as_millis() as u64)
+    }
+
+    fn needs_fetch_at(
+        &mut self,
+        has_track: bool,
+        same_track: bool,
+        media_props_changed: bool,
+        now: Instant,
+    ) -> bool {
         if !has_track {
             self.clear();
             return false;
         }
-        if !same_track {
+        if !same_track || media_props_changed {
             self.retries_left = MAX_THUMBNAIL_RETRIES;
             self.awaiting_new_art = true;
+            self.last_retry_at = Some(now);
             return true;
         }
-        if self.awaiting_new_art && self.retries_left > 0 {
+        if self.is_actively_retrying()
+            && self
+                .last_retry_at
+                .is_none_or(|t| now.saturating_duration_since(t) >= ARTWORK_RETRY_INTERVAL)
+        {
             self.retries_left -= 1;
+            self.last_retry_at = Some(now);
             return true;
         }
         false
@@ -277,7 +309,12 @@ impl ArtworkCache {
             if became_some {
                 self.retries_left = 0;
                 self.awaiting_new_art = false;
+                self.last_retry_at = None;
             }
+        }
+        if self.retries_left == 0 {
+            self.awaiting_new_art = false;
+            self.last_retry_at = None;
         }
     }
 }
@@ -326,7 +363,6 @@ fn notify_wake(wake: &(Mutex<bool>, Condvar)) {
 
 struct SessionEventSubscription {
     session: GlobalSystemMediaTransportControlsSession,
-    app_id: String,
     playback_tok: Option<i64>,
     media_tok: Option<i64>,
     timeline_tok: Option<i64>,
@@ -335,8 +371,8 @@ struct SessionEventSubscription {
 impl SessionEventSubscription {
     fn attach(
         session: GlobalSystemMediaTransportControlsSession,
-        app_id: String,
         wake: &Arc<(Mutex<bool>, Condvar)>,
+        media_props_dirty: &Arc<AtomicBool>,
     ) -> Self {
         let w1 = Arc::clone(wake);
         let playback_tok = session
@@ -346,8 +382,10 @@ impl SessionEventSubscription {
             }))
             .ok();
         let w2 = Arc::clone(wake);
+        let props_dirty = Arc::clone(media_props_dirty);
         let media_tok = session
             .MediaPropertiesChanged(&TypedEventHandler::new(move |_, _| {
+                props_dirty.store(true, Ordering::Release);
                 notify_wake(&w2);
                 Ok(())
             }))
@@ -361,7 +399,6 @@ impl SessionEventSubscription {
             .ok();
         Self {
             session,
-            app_id,
             playback_tok,
             media_tok,
             timeline_tok,
@@ -403,7 +440,9 @@ fn smtc_worker_loop(
     let _com = ComMtaGuard::enter();
     let mut manager = request_smtc_manager(stop_flag);
     let session_dirty = Arc::new(AtomicBool::new(true));
+    let media_props_dirty = Arc::new(AtomicBool::new(false));
     let mut mgr_tok: Option<i64> = None;
+    let mut mgr_sessions_tok: Option<i64> = None;
     let mut session_sub: Option<SessionEventSubscription> = None;
     let mut last_sent = MediaMetadataSnapshot::default();
     let mut spotify = spotify::TitleFallback::default();
@@ -420,20 +459,32 @@ fn smtc_worker_loop(
         if manager.is_none() {
             manager = request_smtc_manager(stop_flag);
             mgr_tok = None;
+            mgr_sessions_tok = None;
             session_dirty.store(true, Ordering::Release);
         }
-        if mgr_tok.is_none()
-            && let Some(ref mgr) = manager
-        {
-            let w_mgr = Arc::clone(wake);
-            let dirty_mgr = Arc::clone(&session_dirty);
-            mgr_tok = mgr
-                .CurrentSessionChanged(&TypedEventHandler::new(move |_, _| {
-                    dirty_mgr.store(true, Ordering::Release);
-                    notify_wake(&w_mgr);
-                    Ok(())
-                }))
-                .ok();
+        if let Some(ref mgr) = manager {
+            if mgr_tok.is_none() {
+                let w_mgr = Arc::clone(wake);
+                let dirty_mgr = Arc::clone(&session_dirty);
+                mgr_tok = mgr
+                    .CurrentSessionChanged(&TypedEventHandler::new(move |_, _| {
+                        dirty_mgr.store(true, Ordering::Release);
+                        notify_wake(&w_mgr);
+                        Ok(())
+                    }))
+                    .ok();
+            }
+            if mgr_sessions_tok.is_none() {
+                let w_mgr = Arc::clone(wake);
+                let dirty_mgr = Arc::clone(&session_dirty);
+                mgr_sessions_tok = mgr
+                    .SessionsChanged(&TypedEventHandler::new(move |_, _| {
+                        dirty_mgr.store(true, Ordering::Release);
+                        notify_wake(&w_mgr);
+                        Ok(())
+                    }))
+                    .ok();
+            }
         }
 
         // Process any queued desktop transport button clicks immediately before polling state.
@@ -447,6 +498,12 @@ fn smtc_worker_loop(
             }
         }
 
+        // Clear dirty flags BEFORE querying SMTC so a push event arriving mid-query stays set
+        // and triggers an immediate follow-up pass instead of being swallowed.
+        let was_session_dirty = session_dirty.swap(false, Ordering::AcqRel);
+        let media_props_changed = media_props_dirty.swap(false, Ordering::AcqRel);
+
+        let now = Instant::now();
         let (mut snap, active_session) = manager
             .as_ref()
             .map(|m| {
@@ -455,6 +512,8 @@ fn smtc_worker_loop(
                     source_filter,
                     exclude_browsers,
                     fetch_artwork,
+                    media_props_changed,
+                    now,
                     &last_sent,
                     &mut art_cache,
                     stop_flag,
@@ -472,19 +531,18 @@ fn smtc_worker_loop(
             });
 
         // Subscribe to WinRT push events on the active session for near-instant (<10ms) updates.
-        let need_resub = session_dirty.swap(false, Ordering::AcqRel)
+        // Compare COM session identity so switching between two sessions sharing the same app ID
+        // (e.g. restarted player or second browser tab) re-attaches push handlers properly.
+        let need_resub = was_session_dirty
             || match (&session_sub, &active_session) {
-                (Some(sub), Some(_)) => sub.app_id != snap.source_app_id,
+                (Some(sub), Some(sess)) => sub.session != *sess,
                 (None, Some(_)) | (Some(_), None) => true,
                 (None, None) => false,
             };
         if need_resub {
-            session_sub = active_session.map(|sess| {
-                SessionEventSubscription::attach(sess, snap.source_app_id.clone(), wake)
-            });
+            session_sub = active_session
+                .map(|sess| SessionEventSubscription::attach(sess, wake, &media_props_dirty));
         }
-
-        let now = Instant::now();
         if snap.thumbnail_rev != last_sent.thumbnail_rev {
             let image = snap.thumbnail_bytes.as_deref();
             cover = image
@@ -525,10 +583,13 @@ fn smtc_worker_loop(
             }
         }
 
-        let events_active =
-            mgr_tok.is_some() && session_sub.as_ref().is_some_and(SessionEventSubscription::has_any);
-        let poll_ms = if art_cache.awaiting_new_art {
-            80
+        let events_active = mgr_tok.is_some()
+            && mgr_sessions_tok.is_some()
+            && session_sub
+                .as_ref()
+                .is_some_and(SessionEventSubscription::has_any);
+        let poll_ms = if art_cache.is_actively_retrying() {
+            art_cache.next_poll_ms(Instant::now())
         } else if events_active {
             if last_sent.state == MediaPlaybackState::Playing {
                 500
@@ -550,8 +611,13 @@ fn smtc_worker_loop(
     }
 
     drop(session_sub);
-    if let (Some(tok), Some(mgr)) = (mgr_tok, manager) {
-        let _ = mgr.RemoveCurrentSessionChanged(tok);
+    if let Some(mgr) = manager {
+        if let Some(tok) = mgr_tok {
+            let _ = mgr.RemoveCurrentSessionChanged(tok);
+        }
+        if let Some(tok) = mgr_sessions_tok {
+            let _ = mgr.RemoveSessionsChanged(tok);
+        }
     }
 }
 
@@ -734,6 +800,8 @@ fn query_current_media(
     source_filter: MediaSourceFilter,
     exclude_browsers: bool,
     fetch_artwork: bool,
+    media_props_changed: bool,
+    now: Instant,
     prev: &MediaMetadataSnapshot,
     art_cache: &mut ArtworkCache,
     stop_flag: &AtomicBool,
@@ -792,7 +860,7 @@ fn query_current_media(
 
     if fetch_artwork {
         let same_track = snap.has_same_track_key(prev);
-        if art_cache.needs_fetch(snap.has_track_info(), same_track) {
+        if art_cache.needs_fetch_at(snap.has_track_info(), same_track, media_props_changed, now) {
             let next_bytes = props
                 .as_ref()
                 .and_then(|p| read_thumbnail_bytes(p, stop_flag));
@@ -834,23 +902,66 @@ mod tests {
         let mut cache = ArtworkCache::default();
         let cover_a: Arc<[u8]> = Arc::from([1u8, 2, 3]);
         let cover_b: Arc<[u8]> = Arc::from([4u8, 5, 6]);
+        let t0 = Instant::now();
 
         // Track A arrives with cover A.
-        assert!(cache.needs_fetch(true, false));
+        assert!(cache.needs_fetch_at(true, false, false, t0));
         cache.apply_fetched(Some(Arc::clone(&cover_a)));
         assert_eq!(cache.rev, 1);
-        assert!(!cache.needs_fetch(true, true));
+        assert!(!cache.is_actively_retrying());
+        assert!(!cache.needs_fetch_at(true, true, false, t0 + ARTWORK_RETRY_INTERVAL));
 
-        // Track B starts, player momentarily still exposes cover A -> keeps retrying.
-        assert!(cache.needs_fetch(true, false));
+        // Track B starts, player momentarily still exposes cover A -> keeps retrying on cadence.
+        let t1 = t0 + Duration::from_secs(1);
+        assert!(cache.needs_fetch_at(true, false, false, t1));
         cache.apply_fetched(Some(Arc::clone(&cover_a)));
         assert_eq!(cache.rev, 1);
-        assert!(cache.needs_fetch(true, true));
+        assert!(cache.is_actively_retrying());
+        // Push event firing <200 ms later must not burn a retry slot.
+        assert!(!cache.needs_fetch_at(true, true, false, t1 + Duration::from_millis(50)));
+        assert_eq!(cache.retries_left, MAX_THUMBNAIL_RETRIES);
+        assert!(cache.needs_fetch_at(true, true, false, t1 + ARTWORK_RETRY_INTERVAL));
 
         // Next tick exposes cover B -> updates and stops retrying.
         cache.apply_fetched(Some(Arc::clone(&cover_b)));
         assert_eq!(cache.rev, 2);
         assert_eq!(cache.bytes.as_deref(), Some(&[4u8, 5, 6][..]));
-        assert!(!cache.needs_fetch(true, true));
+        assert!(!cache.is_actively_retrying());
+        assert!(!cache.needs_fetch_at(true, true, false, t1 + Duration::from_secs(1)));
+    }
+
+    #[test]
+    fn artwork_cache_stops_retrying_on_exhaustion_and_rearms_on_media_props_change() {
+        let mut cache = ArtworkCache::default();
+        let cover_c: Arc<[u8]> = Arc::from([7u8, 8, 9]);
+        let mut now = Instant::now();
+
+        // Initial fetch returns no artwork; retries remain armed until exhausted.
+        assert!(cache.needs_fetch_at(true, false, false, now));
+        cache.apply_fetched(None);
+        assert!(cache.is_actively_retrying());
+
+        for _ in 0..MAX_THUMBNAIL_RETRIES {
+            now += Duration::from_millis(50);
+            assert!(!cache.needs_fetch_at(true, true, false, now));
+            now += ARTWORK_RETRY_INTERVAL;
+            assert!(cache.needs_fetch_at(true, true, false, now));
+            cache.apply_fetched(None);
+        }
+
+        // After exhausting retries, spin flag must clear cleanly.
+        assert!(!cache.awaiting_new_art);
+        assert!(!cache.is_actively_retrying());
+        now += Duration::from_secs(5);
+        assert!(!cache.needs_fetch_at(true, true, false, now));
+
+        // A later MediaPropertiesChanged push event re-arms thumbnail fetch immediately.
+        assert!(cache.needs_fetch_at(true, true, true, now));
+        assert!(cache.is_actively_retrying());
+        cache.apply_fetched(Some(Arc::clone(&cover_c)));
+        assert_eq!(cache.rev, 1);
+        assert_eq!(cache.bytes.as_deref(), Some(&[7u8, 8, 9][..]));
+        assert!(!cache.awaiting_new_art);
+        assert!(!cache.is_actively_retrying());
     }
 }
