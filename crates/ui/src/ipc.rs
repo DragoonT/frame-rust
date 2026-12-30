@@ -113,7 +113,7 @@ pub enum UiRequest {
     WidgetsOpenFolder,
     /// Persist and apply the selected UI language immediately.
     SetLanguage {
-        /// Language code (`"en"`, `"zh-CN"`, `"tr"`, `"es"`, `"ar"`, `"fa"`, `"fr"`, or `"ru"`).
+        /// Language code (`"en"`, `"zh-CN"`, `"zh-TW"`, `"tr"`, `"es"`, `"ar"`, `"fa"`, `"fr"`, or `"ru"`).
         language: String,
     },
     /// Re-scan Steam Workshop, WE default presets, and custom directories.
@@ -466,7 +466,7 @@ pub enum UiRequest {
         playlist_favorites_only: Option<bool>,
         /// Shuffle playlist rotation order.
         playlist_shuffle: Option<bool>,
-        /// UI language code (`"en"`, `"zh-CN"`, `"tr"`, `"es"`, `"ar"`, `"fa"`, `"fr"`, or `"ru"`).
+        /// UI language code (`"en"`, `"zh-CN"`, `"zh-TW"`, `"tr"`, `"es"`, `"ar"`, `"fa"`, `"fr"`, or `"ru"`).
         #[serde(default)]
         language: Option<String>,
         /// Optional manual WE `assets/` path override.
@@ -1032,7 +1032,7 @@ pub struct UiSettingsDto {
     pub platform: &'static str,
     #[cfg(target_os = "linux")]
     pub plasma: bool,
-    /// UI language code (`"en"`, `"zh-CN"`, `"tr"`, `"es"`, `"ar"`, `"fa"`, `"fr"`, or `"ru"`).
+    /// UI language code (`"en"`, `"zh-CN"`, `"zh-TW"`, `"tr"`, `"es"`, `"ar"`, `"fa"`, `"fr"`, or `"ru"`).
     pub language: String,
     /// Quality preset identifier (`"low"`, `"medium"`, `"high"`, `"ultra"`, or `"custom"`).
     pub quality_preset: String,

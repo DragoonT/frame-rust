@@ -1498,5 +1498,8 @@
   "settings.parallax": "As cenas acompanham o mouse",
   "settings.parallaxDesc": "Quando desativado, as cenas não acompanham o ponteiro, independentemente das configurações de cada cena.",
   "settings.soundReaction": "Os papéis de parede reagem ao áudio",
-  "settings.soundReactionDesc": "Quando desativado, cenas e papéis de parede da web não reagem ao áudio em reprodução."
+  "settings.soundReactionDesc": "Quando desativado, cenas e papéis de parede da web não reagem ao áudio em reprodução.",
+  "filter.withSound": "Com som",
+  "settings.hideWePresets": "Ocultar os papéis de parede que vêm com o Wallpaper Engine",
+  "settings.hideWePresetsDesc": "As playlists também os ignoram. Nada é excluído."
 }

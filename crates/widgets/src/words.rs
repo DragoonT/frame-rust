@@ -498,7 +498,53 @@ const WORDS: &[(&str, [&str; 8])] = &[
     ),
 ];
 
-/// `key` in `language` (`tr`, `zh-CN`, ...), English when the language is not one of the app's.
+/// Taiwan Traditional Chinese words for built-in widgets.
+const ZH_TW_WORDS: &[(&str, &str)] = &[
+    ("processor", "處理器"),
+    ("memory", "記憶體"),
+    ("graphics", "顯示卡"),
+    ("disk", "磁碟"),
+    ("free", "可用"),
+    ("used", "已使用"),
+    ("network", "網路"),
+    ("download", "下載"),
+    ("upload", "上傳"),
+    ("battery", "電池"),
+    ("charging", "充電中"),
+    ("noBattery", "無電池"),
+    ("uptime", "已運行"),
+    ("nothingPlaying", "沒有播放"),
+    ("playing", "播放中"),
+    ("paused", "已暫停"),
+    ("days", "天"),
+    ("hours", "小時"),
+    ("minutes", "分鐘"),
+    ("today", "今天"),
+    ("week", "本週"),
+    ("month", "本月"),
+    ("year", "今年"),
+    ("day", "日"),
+    ("until", "距離"),
+    ("newYear", "新年"),
+    ("feels", "體感"),
+    ("humidity", "濕度"),
+    ("wind", "風速"),
+    ("sunrise", "日出"),
+    ("sunset", "日落"),
+    ("moon", "月亮"),
+    ("total", "總計"),
+    ("waiting", "正在獲取天氣"),
+    ("clear", "晴"),
+    ("partly", "多雲"),
+    ("cloudy", "陰"),
+    ("fog", "霧"),
+    ("drizzle", "毛毛雨"),
+    ("rain", "雨"),
+    ("snow", "雪"),
+    ("storm", "雷雨"),
+];
+
+/// `key` in `language` (`tr`, `zh-CN`, `zh-TW`, ...), English when the language is not one of the app's.
 #[must_use]
 pub fn word(language: &str, key: &str) -> Option<&'static str> {
     if language.split(['-', '_']).next() == Some("pt") {
@@ -548,6 +594,12 @@ pub fn word(language: &str, key: &str) -> Option<&'static str> {
             _ => return None,
         });
     }
+    if language.eq_ignore_ascii_case("zh-TW") {
+        return ZH_TW_WORDS
+            .iter()
+            .find(|(known, _)| *known == key)
+            .map(|(_, word)| *word);
+    }
     let column = match language.split(['-', '_']).next().unwrap_or("") {
         "tr" => 1,
         "es" => 2,
@@ -572,6 +624,8 @@ mod tests {
     fn words_come_in_the_apps_languages() {
         assert_eq!(word("tr", "memory"), Some("Bellek"));
         assert_eq!(word("zh-CN", "rain"), Some("雨"));
+        assert_eq!(word("zh-TW", "memory"), Some("記憶體"));
+        assert_eq!(ZH_TW_WORDS.len(), WORDS.len());
         assert_eq!(word("fr", "memory"), Some("Mémoire"));
         assert_eq!(word("fr-CH", "rain"), Some("Pluie"));
         assert_eq!(word("de-DE", "rain"), Some("Rain"));

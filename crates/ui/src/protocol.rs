@@ -101,6 +101,9 @@ const WIDGETS_CSS: &str = include_str!("../assets/widgets.css");
 /// Embedded Simplified Chinese translation catalog (served only when `zh-CN` is selected).
 pub const ZH_CN_JSON: &str = include_str!("../assets/i18n/zh-CN.json");
 
+/// Embedded Taiwan Traditional Chinese catalog (served only when zh-TW is selected).
+pub const ZH_TW_JSON: &str = include_str!("../assets/i18n/zh-TW.json");
+
 /// Embedded Turkish translation catalog (served only when `tr` is selected).
 pub const TR_JSON: &str = include_str!("../assets/i18n/tr.json");
 
@@ -212,6 +215,11 @@ pub fn serve_ui_request(
             StatusCode::OK,
             "application/json; charset=utf-8",
             ZH_CN_JSON,
+        ),
+        "i18n/zh-TW.json" if language == "zh-TW" => text_response(
+            StatusCode::OK,
+            "application/json; charset=utf-8",
+            ZH_TW_JSON,
         ),
         "i18n/tr.json" if language == "tr" => {
             text_response(StatusCode::OK, "application/json; charset=utf-8", TR_JSON)
@@ -1621,6 +1629,24 @@ mod tests {
         assert_eq!(
             value.get("tray.exit").and_then(serde_json::Value::as_str),
             Some("退出")
+        );
+
+        let zh_tw_req = Request::builder()
+            .uri("https://frameui.localhost/i18n/zh-TW.json")
+            .body(Vec::new())
+            .unwrap();
+        assert_eq!(
+            serve_ui_request(&registry, "zh-CN", &zh_tw_req).status(),
+            StatusCode::NOT_FOUND
+        );
+        let zh_tw_resp = serve_ui_request(&registry, "zh-TW", &zh_tw_req);
+        assert_eq!(zh_tw_resp.status(), StatusCode::OK);
+        let zh_tw_value: serde_json::Value = serde_json::from_slice(zh_tw_resp.body()).unwrap();
+        assert_eq!(
+            zh_tw_value
+                .get("tray.exit")
+                .and_then(serde_json::Value::as_str),
+            Some("結束")
         );
 
         let tr_req = Request::builder()
