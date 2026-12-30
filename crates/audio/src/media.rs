@@ -29,8 +29,8 @@ pub use crate::media_types::{
 /// Hard ceiling on SMTC thumbnail payloads (4 MiB) to bound memory usage.
 const MAX_THUMBNAIL_BYTES: u64 = 4 * 1024 * 1024;
 /// Number of extra poll ticks to retry reading artwork when an app updates its title before
-/// publishing the matching cover thumbnail.
-const MAX_THUMBNAIL_RETRIES: u8 = 3;
+/// publishing the matching cover thumbnail (or temporarily exposes its browser icon).
+const MAX_THUMBNAIL_RETRIES: u8 = 8;
 /// Bounded timeout for WinRT async metadata/manager calls so a stalled player cannot hang exit.
 const SMTC_OP_TIMEOUT: Duration = Duration::from_secs(3);
 /// Bounded timeout for WinRT thumbnail stream operations.
@@ -636,7 +636,8 @@ fn query_current_media(
         if art_cache.needs_fetch(snap.has_track_info(), same_track) {
             let next_bytes = props
                 .as_ref()
-                .and_then(|p| read_thumbnail_bytes(p, stop_flag));
+                .and_then(|p| read_thumbnail_bytes(p, stop_flag))
+                .filter(|bytes| !crate::cover::is_browser_app_icon(bytes, &snap.source_app_id));
             art_cache.apply_fetched(next_bytes);
         }
         snap.thumbnail_bytes = art_cache.bytes.clone();
