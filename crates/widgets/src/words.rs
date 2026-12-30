@@ -594,6 +594,53 @@ pub fn word(language: &str, key: &str) -> Option<&'static str> {
             _ => return None,
         });
     }
+    if language.split(['-', '_']).next() == Some("vi") {
+        return Some(match key {
+            "processor" => "Bộ xử lý",
+            "memory" => "Bộ nhớ",
+            "graphics" => "Card đồ họa",
+            "disk" => "Ổ đĩa",
+            "free" => "trống",
+            "used" => "đã dùng",
+            "network" => "Mạng",
+            "download" => "Tải xuống",
+            "upload" => "Tải lên",
+            "battery" => "Pin",
+            "charging" => "Đang sạc",
+            "noBattery" => "Không có pin",
+            "uptime" => "Đã bật",
+            "nothingPlaying" => "Không phát gì",
+            "playing" => "Đang phát",
+            "paused" => "Đã tạm dừng",
+            "days" => "ngày",
+            "hours" => "giờ",
+            "minutes" => "phút",
+            "today" => "Hôm nay",
+            "week" => "Tuần",
+            "month" => "Tháng",
+            "year" => "Năm",
+            "day" => "Ngày",
+            "until" => "đến",
+            "newYear" => "Năm mới",
+            "feels" => "Cảm giác như",
+            "humidity" => "Độ ẩm",
+            "wind" => "Gió",
+            "sunrise" => "Mặt trời mọc",
+            "sunset" => "Mặt trời lặn",
+            "moon" => "Mặt trăng",
+            "total" => "Tổng",
+            "waiting" => "Đang chờ dự báo thời tiết",
+            "clear" => "Trời quang",
+            "partly" => "Ít mây",
+            "cloudy" => "Nhiều mây",
+            "fog" => "Sương mù",
+            "drizzle" => "Mưa phùn",
+            "rain" => "Mưa",
+            "snow" => "Tuyết",
+            "storm" => "Giông bão",
+            _ => return None,
+        });
+    }
     if language.eq_ignore_ascii_case("zh-TW") {
         return ZH_TW_WORDS
             .iter()
@@ -632,5 +679,7 @@ mod tests {
         assert_eq!(word("tr", "nonsense"), None);
         assert_eq!(word("pt-BR", "rain"), Some("Chuva"));
         assert_eq!(word("pt-BR", "nonsense"), None);
+        assert_eq!(word("vi-VN", "rain"), Some("Mưa"));
+        assert_eq!(word("vi", "nonsense"), None);
     }
 }

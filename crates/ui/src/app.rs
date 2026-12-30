@@ -658,6 +658,7 @@ fn language_from_windows_lang_id(lang_id: u16) -> &'static str {
         0x001f => "tr",
         0x000a => "es",
         0x0016 => "pt-BR",
+        0x002a => "vi",
         0x0001 => "ar",
         0x0029 => "fa",
         0x000c => "fr",
@@ -693,6 +694,7 @@ fn language_from_locale(var: impl Fn(&str) -> Option<String>) -> &'static str {
         match entry.split(['_', '.', '@', '-']).next() {
             Some("zh") => return "zh-CN",
             Some("pt") => return "pt-BR",
+            Some("vi") => return "vi",
             Some("tr") => return "tr",
             Some("fa") => return "fa",
             Some("fr") => return "fr",
@@ -2168,6 +2170,7 @@ impl UiApp {
                     "tr" => "tr",
                     "es" => "es",
                     "pt-BR" => "pt-BR",
+                    "vi" => "vi",
                     "ar" => "ar",
                     "fa" => "fa",
                     "fr" => "fr",

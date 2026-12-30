@@ -1356,6 +1356,7 @@ impl AppSettings {
             "tr" | "tr-tr" | "tr_tr" => "tr".to_string(),
             value if value.split(['-', '_']).next() == Some("es") => "es".to_string(),
             value if value.split(['-', '_']).next() == Some("pt") => "pt-BR".to_string(),
+            value if value.split(['-', '_']).next() == Some("vi") => "vi".to_string(),
             "ar" | "ar-sa" | "ar_sa" | "ar-eg" => "ar".to_string(),
             value if value.split(['-', '_']).next() == Some("fa") => "fa".to_string(),
             value if value.split(['-', '_']).next() == Some("fr") => "fr".to_string(),
