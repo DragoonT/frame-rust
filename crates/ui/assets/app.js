@@ -1017,10 +1017,12 @@
   }
 
   window.__frameUpdateProgress = function (prog) {
+    const failedBefore = Boolean(state.updateProgress && state.updateProgress.stage === "error");
     state.updateProgress = prog || null;
     if (prog && prog.stage === "downloading") trackTransfer("update", prog.downloadedBytes);
     else endTransfer("update");
-    if (prog && prog.stage && prog.stage !== "idle") {
+    // Hidden means hidden while it downloads (#338); only a failure brings the window back, once.
+    if (prog && prog.stage === "error" && !failedBefore) {
       state.updateModalOpen = true;
     }
     renderUpdateBanner();
