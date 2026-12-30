@@ -4233,12 +4233,7 @@ impl SceneRenderer {
                     .and_then(|d| dynamic_to_f32(d, &user_props))
                     .unwrap_or(1.0);
                 let seed = obj.id.unwrap_or(idx as u64 + 1);
-                let perspective_fov_deg = doc
-                    .general
-                    .perspectiveoverridefov
-                    .or(doc.general.fov)
-                    .unwrap_or(50.0)
-                    .clamp(10.0, 160.0);
+                let perspective_fov_deg = particle_fov_deg(&doc.general);
                 if let Some((pl, used_bc)) = ParticleLayer::load(
                     gpu,
                     assets,
@@ -6058,11 +6053,7 @@ impl SceneRenderer {
                 &user_props,
                 ortho_w,
                 ortho_h,
-                doc.general
-                    .perspectiveoverridefov
-                    .or(doc.general.fov)
-                    .unwrap_or(50.0)
-                    .clamp(10.0, 160.0),
+                particle_fov_deg(&doc.general),
                 scene_draw_format,
                 has_depth,
                 max_uncompressed_tex_dim,
@@ -12384,6 +12375,15 @@ fn build_layer_effect_passes(
     }
 
     (all_passes, prev_rt, used_direct_input)
+}
+
+/// Angle of view of the camera for perspective particles in a flat scene. Scenes from before the
+/// setting existed get 95 degrees in Wallpaper Engine, whatever their `fov` is (measured).
+fn particle_fov_deg(general: &frame_scene::SceneGeneral) -> f32 {
+    general
+        .perspectiveoverridefov
+        .unwrap_or(95.0)
+        .clamp(10.0, 160.0)
 }
 
 /// The format of a buffer that an effect keeps between frames. Simulations need values below 0 and
