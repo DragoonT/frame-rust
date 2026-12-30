@@ -1,6 +1,8 @@
 # Project Progress
 
 ## Current Phase
+- **Unreleased (2026-12-30)** — `#354`: a fade with a width of 0 hid the whole layer. `smoothstep(a, a - 0, x)` is 1 below the edge in Direct3D's compiler (it folds to a division by minus zero; read from its output), ours gave 0. Of the 16 installed scenes with such a call two changed: 3576436521 shows its figure, and the lower shade of 3414858021 now keeps a steady ratio to a Wallpaper Engine capture. Shader cache v5; the files of older versions (56 MB here) are deleted at the first new translation.
+- **Unreleased (2026-12-30)** — community pull requests taken together (`#356`): event-driven media sessions, rest while nothing plays, browser icons filtered, VLC and shuffle on Windows (not tried here with VLC or a playing song), live volume and mute (measured on a running video), With Sound filter, pt-BR, zh-TW, Flatpak. `#338`: the update window stays hidden while it downloads. The words added for the two languages are ours.
 - **v3.7.0 (2026-12-29)** — released; notes in `docs/releases/v3.7.0.md`. The entries below marked unreleased are part of it.
 - **Unreleased (2026-12-29)** — the Widgets tab glows once in 3.7.x for who has never had a widget (`is_widgets_release`, `widgets_tab_seen`); gone for good once it was seen for four seconds or the tab was opened. Checked in the app with the version set to 3.7.0. The code can go after 3.8.
 - **Unreleased (2026-12-29)** — Now Playing over a scene (`#334`): a soft shade behind the texts and buttons, so that they can be read over bright scenes. The built-in backgrounds are drawn as before.
