@@ -240,6 +240,7 @@
               <fieldset class="filter-box">
                 <legend data-i18n="filter.showOnly">Show only:</legend>
                 <label class="we-check"><input type="checkbox" id="lib-f-audio" /><span data-i18n="filter.audioResponsive">Audio Responsive</span></label>
+                <label class="we-check"><input type="checkbox" id="lib-f-sound" /><span data-i18n="filter.withSound">With Sound</span></label>
                 <label class="we-check"><input type="checkbox" id="lib-f-media" /><span data-i18n="filter.mediaIntegration">Media Integration</span></label>
                 <label class="we-check"><input type="checkbox" id="lib-f-custom" /><span data-i18n="filter.customizable">Customizable</span></label>
                 <label class="we-check"><input type="checkbox" id="lib-f-hide-anime" /><span data-i18n="filter.hideAnime">Hide Anime</span></label>
@@ -1687,6 +1688,14 @@
                 <div class="setting-desc" data-i18n="settings.weImportDesc">Adds its folders and the playlists your screens use. Nothing there or here is removed.</div>
               </div>
               <button class="win-btn" id="btn-we-import" data-i18n="settings.weImportButton">Import</button>
+            </div>
+
+            <div class="win-setting-card">
+              <div>
+                <div class="setting-title" data-i18n="settings.hideWePresets">Hide the wallpapers that come with Wallpaper Engine</div>
+                <div class="setting-desc" data-i18n="settings.hideWePresetsDesc">Playlists skip them too. Nothing is deleted.</div>
+              </div>
+              <label class="win-toggle"><input type="checkbox" id="set-hide-we-presets" /><span class="win-toggle-track"></span></label>
             </div>
 
             <div class="win-setting-card" id="hidden-wallpapers-card" hidden>

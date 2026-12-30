@@ -565,8 +565,11 @@
     /** The user's own keyboard shortcuts, and the one whose keys are being pressed. */
     shortcuts: [],
     capturing: null,
+    /** Whether a wallpaper has sound of its own, and for which version of it, by path. */
+    sound: new Map(),
     libFilters: {
       audioOnly: false,
+      soundOnly: false,
       mediaOnly: false,
       customizableOnly: false,
       hideAnime: false,
@@ -818,6 +821,7 @@
     }
 
     syncLanguageFromSettings();
+    findSound();
     renderAll();
   };
 
@@ -854,6 +858,11 @@
 
   window.__frameReceiveWorkshop = function (res) {
     receivePage(state.workshop, res, res.query && res.query.request, renderWorkshop);
+  };
+
+  window.__frameReceiveSound = function (found) {
+    for (const [path, hasSound] of found) Object.assign(state.sound.get(path) || {}, { hasSound });
+    renderGrid();
   };
 
   window.__frameReceiveExternal = function (res) {
@@ -1117,6 +1126,7 @@
     const f = state.libFilters;
     return (
       f.audioOnly ||
+      f.soundOnly ||
       f.mediaOnly ||
       f.customizableOnly ||
       f.hideAnime ||
@@ -1420,6 +1430,7 @@
   const LIBRARY_KEY = "frame-rust.library";
   const LIB_SWITCHES = {
     audioOnly: "lib-f-audio",
+    soundOnly: "lib-f-sound",
     mediaOnly: "lib-f-media",
     customizableOnly: "lib-f-custom",
     hideAnime: "lib-f-hide-anime",
@@ -2295,6 +2306,24 @@
     return LIB_TYPES.find((known) => known.toLowerCase() === wanted) || type;
   }
 
+  /** Asks which wallpapers have sound, only for the filter: it takes a look into their files. */
+  function findSound() {
+    if (!state.libFilters.soundOnly) return;
+    const paths = [];
+    for (const { path, updatedAt } of state.library) {
+      const known = state.sound.get(path);
+      if (known && known.updatedAt === updatedAt) continue;
+      state.sound.set(path, { ...known, updatedAt });
+      paths.push(path);
+    }
+    if (paths.length > 0) post({ cmd: "findSound", paths });
+  }
+
+  /** Until the answer is there, a wallpaper stays in the list. */
+  function isSilent(w) {
+    return !w.musicName && state.sound.get(w.path)?.hasSound === false;
+  }
+
   function getFilteredLibrary() {
     const rawQ = state.search.trim();
     const q = rawQ.toLowerCase();
@@ -2317,6 +2346,7 @@
         return hayId.includes(idQ);
       }
       if (f.audioOnly && !w.audioReactive) return false;
+      if (f.soundOnly && isSilent(w)) return false;
       if (f.mediaOnly && !w.mediaIntegration) return false;
       if (f.customizableOnly && (!w.properties || w.properties.length === 0)) return false;
       if (f.hideAnime && (w.tags || []).some((t) => String(t).toLowerCase() === "anime")) return false;
@@ -4201,7 +4231,7 @@
   // These controls save as soon as they change, so they always show the saved value.
   const INSTANT_SETTINGS = [
     "set-start-windows", "set-playlist-interval",
-    "set-playlist-shuffle", "set-playlist-on-start",
+    "set-playlist-shuffle", "set-playlist-on-start", "set-hide-we-presets",
   ];
 
   function settingsFields() {
@@ -4312,6 +4342,7 @@
     fillRotationTimes(document.getElementById("set-playlist-interval"), String(state.settings.playlistIntervalMinutes || 0));
     document.getElementById("set-playlist-shuffle").checked = Boolean(state.settings.playlistShuffle);
     document.getElementById("set-playlist-on-start").checked = Boolean(state.settings.playlistChangeOnStart);
+    document.getElementById("set-hide-we-presets").checked = Boolean(state.settings.hideWePresets);
     const volInp = document.getElementById("set-volume");
     volInp.value = String(state.settings.masterVolume);
     updateSliderFill(volInp);
@@ -5410,6 +5441,7 @@
     document.getElementById("lib-filter-reset").addEventListener("click", () => {
       state.libFilters = {
         audioOnly: false,
+        soundOnly: false,
         mediaOnly: false,
         customizableOnly: false,
         hideAnime: false,
@@ -5418,6 +5450,7 @@
         tags: new Set(),
       };
       document.getElementById("lib-f-audio").checked = false;
+      document.getElementById("lib-f-sound").checked = false;
       document.getElementById("lib-f-media").checked = false;
       document.getElementById("lib-f-custom").checked = false;
       document.getElementById("lib-f-hide-anime").checked = false;
@@ -5427,6 +5460,12 @@
     });
     document.getElementById("lib-f-audio").addEventListener("change", (e) => {
       state.libFilters.audioOnly = e.target.checked;
+      updateFilterBadges();
+      renderGrid();
+    });
+    document.getElementById("lib-f-sound").addEventListener("change", (e) => {
+      state.libFilters.soundOnly = e.target.checked;
+      findSound();
       updateFilterBadges();
       renderGrid();
     });
@@ -6159,6 +6198,9 @@
     }
     document.getElementById("btn-browse-dir").addEventListener("click", () => post({ cmd: "browseFolder", target: "extraDir" }));
     document.getElementById("btn-we-import").addEventListener("click", () => post({ cmd: "importWallpaperEngine" }));
+    document.getElementById("set-hide-we-presets").addEventListener("change", (e) => {
+      post({ cmd: "hideWePresets", hide: e.target.checked });
+    });
     const restoreHiddenBtn = document.getElementById("btn-restore-hidden");
     if (restoreHiddenBtn) {
       restoreHiddenBtn.addEventListener("click", () => post({ cmd: "restoreHiddenWallpapers" }));
