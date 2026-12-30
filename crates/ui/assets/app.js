@@ -2,7 +2,7 @@
   "use strict";
 
   const DEFAULT_LANGUAGE = "en";
-  const SUPPORTED_LANGUAGES = new Set(["en", "zh-CN", "zh-TW", "tr", "es", "ar", "fa", "fr", "ru", "pt-BR"]);
+  const SUPPORTED_LANGUAGES = new Set(["en", "zh-CN", "zh-TW", "tr", "es", "ar", "fa", "fr", "ru", "pt-BR", "vi"]);
   const RTL_LANGUAGES = new Set(["ar", "fa"]);
   const i18n = {
     language: DEFAULT_LANGUAGE,

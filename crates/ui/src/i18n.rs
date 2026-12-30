@@ -9,12 +9,18 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use crate::protocol::{
-    AR_JSON, ES_JSON, FA_JSON, FR_JSON, PT_BR_JSON, RU_JSON, TR_JSON, ZH_CN_JSON, ZH_TW_JSON,
+    AR_JSON, ES_JSON, FA_JSON, FR_JSON, PT_BR_JSON, RU_JSON, TR_JSON, VI_JSON, ZH_CN_JSON,
+    ZH_TW_JSON,
 };
 
 fn pt_br_catalog() -> &'static HashMap<String, String> {
     static CATALOG: OnceLock<HashMap<String, String>> = OnceLock::new();
     CATALOG.get_or_init(|| serde_json::from_str(PT_BR_JSON).expect("valid pt-BR catalog"))
+}
+
+fn vi_catalog() -> &'static HashMap<String, String> {
+    static CATALOG: OnceLock<HashMap<String, String>> = OnceLock::new();
+    CATALOG.get_or_init(|| serde_json::from_str(VI_JSON).expect("valid vi catalog"))
 }
 
 fn zh_cn_catalog() -> &'static HashMap<String, String> {
@@ -70,6 +76,7 @@ pub fn tr(language: &str, key: &str) -> Option<&'static str> {
         "tr" => tr_catalog().get(key).map(String::as_str),
         "es" => es_catalog().get(key).map(String::as_str),
         "pt-BR" => pt_br_catalog().get(key).map(String::as_str),
+        "vi" => vi_catalog().get(key).map(String::as_str),
         "ar" => ar_catalog().get(key).map(String::as_str),
         "fa" => fa_catalog().get(key).map(String::as_str),
         "fr" => fr_catalog().get(key).map(String::as_str),
@@ -86,6 +93,7 @@ fn linux_text(language: &str, key: &str) -> Option<&'static str> {
         "zh-TW" => zh_tw_catalog(),
         "tr" => tr_catalog(),
         "pt-BR" => pt_br_catalog(),
+        "vi" => vi_catalog(),
         "fa" => fa_catalog(),
         "fr" => fr_catalog(),
         "ru" => ru_catalog(),
@@ -298,6 +306,7 @@ mod tests {
             ("fr", fr_catalog()),
             ("ru", ru_catalog()),
             ("pt-BR", pt_br_catalog()),
+            ("vi", vi_catalog()),
         ] {
             assert!(
                 catalog.contains_key("prop.schemeColor"),
@@ -324,6 +333,8 @@ mod tests {
             assert_eq!(placeholders(value), placeholders(text), "{key}");
         }
         assert_eq!(tr("pt-BR", "tray.exit"), Some("Sair"));
+        assert_eq!(tr("vi", "tray.exit"), Some("Thoát"));
+        assert_eq!(tr_or("vi", "missing.key", "Fallback"), "Fallback");
         assert_eq!(tr_or("pt-BR", "missing.key", "Fallback"), "Fallback");
     }
 }
