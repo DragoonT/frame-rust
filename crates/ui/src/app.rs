@@ -640,6 +640,9 @@ pub struct UiApp {
 
 #[cfg(windows)]
 fn language_from_windows_lang_id(lang_id: u16) -> &'static str {
+    if matches!(lang_id, 0x0404 | 0x0c04 | 0x1404 | 0x7c04) {
+        return "zh-TW";
+    }
     match lang_id & 0x03ff {
         0x0004 => "zh-CN",
         0x001f => "tr",
@@ -669,6 +672,13 @@ fn language_from_locale(var: impl Fn(&str) -> Option<String>) -> &'static str {
         .filter(|v| !v.is_empty() && locale != "C" && locale != "POSIX")
         .unwrap_or(locale);
     for entry in preferred.split(':') {
+        let language = entry.to_ascii_lowercase().replace('_', "-");
+        if ["zh-tw", "zh-hk", "zh-mo", "zh-hant"]
+            .iter()
+            .any(|tag| language.starts_with(tag))
+        {
+            return "zh-TW";
+        }
         match entry.split(['_', '.', '@', '-']).next() {
             Some("zh") => return "zh-CN",
             Some("tr") => return "tr",
@@ -2134,6 +2144,7 @@ impl UiApp {
             UiRequest::SetLanguage { language } => {
                 self.settings.language = match language.as_str() {
                     "zh-CN" => "zh-CN",
+                    "zh-TW" => "zh-TW",
                     "tr" => "tr",
                     "es" => "es",
                     "ar" => "ar",
@@ -5053,13 +5064,15 @@ mod tests {
         );
         assert_eq!(of(&[("LC_ALL", "C"), ("LANGUAGE", "tr")]), "en");
         assert_eq!(of(&[("LANG", "it_IT.UTF-8")]), "en");
+        assert_eq!(of(&[("LANG", "zh_TW.UTF-8")]), "zh-TW");
     }
 
     #[cfg(windows)]
     #[test]
     fn windows_ui_language_detection_uses_supported_languages_and_falls_back_to_english() {
         assert_eq!(language_from_windows_lang_id(0x0804), "zh-CN"); // Chinese (PRC)
-        assert_eq!(language_from_windows_lang_id(0x0404), "zh-CN"); // Chinese (Taiwan)
+        assert_eq!(language_from_windows_lang_id(0x0404), "zh-TW"); // Chinese (Taiwan)
+        assert_eq!(language_from_windows_lang_id(0x0c04), "zh-TW"); // Chinese (Hong Kong)
         assert_eq!(language_from_windows_lang_id(0x041f), "tr"); // Turkish (Turkey)
         assert_eq!(language_from_windows_lang_id(0x0c0a), "es"); // Spanish (Spain)
         assert_eq!(language_from_windows_lang_id(0x240a), "es"); // Spanish (Colombia)

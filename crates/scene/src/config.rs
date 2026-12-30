@@ -600,7 +600,7 @@ fn yes() -> bool {
 pub struct AppSettings {
     /// Schema version for forward migrations.
     pub version: u32,
-    /// UI language code (`"auto"` on first launch, then `"en"`, `"zh-CN"`, `"tr"`, `"es"`, `"ar"`, `"fa"`, `"fr"`, or `"ru"`).
+    /// UI language code (`"auto"` on first launch, then `"en"`, `"zh-CN"`, `"zh-TW"`, `"tr"`, `"es"`, `"ar"`, `"fa"`, `"fr"`, or `"ru"`).
     pub language: String,
     /// Quality preset identifier (`"low"`, `"medium"`, `"high"`, `"ultra"`, or `"custom"`).
     pub quality_preset: String,
@@ -1337,6 +1337,7 @@ impl AppSettings {
         self.language = match language.as_str() {
             "auto" => "auto".to_string(),
             "zh-cn" | "zh_cn" | "zh" | "zh-hans" => "zh-CN".to_string(),
+            "zh-tw" | "zh_tw" | "zh-hant" | "zh_hant" | "zh-hk" | "zh-mo" => "zh-TW".to_string(),
             "tr" | "tr-tr" | "tr_tr" => "tr".to_string(),
             value if value.split(['-', '_']).next() == Some("es") => "es".to_string(),
             "ar" | "ar-sa" | "ar_sa" | "ar-eg" => "ar".to_string(),
@@ -1810,6 +1811,16 @@ mod tests {
         assert_eq!(cfg.language, "zh-CN");
         let roundtrip: AppSettings = serde_json::from_str(&cfg.to_pretty_json().unwrap()).unwrap();
         assert_eq!(roundtrip.language, "zh-CN");
+
+        let mut tw_cfg = AppSettings {
+            language: "zh-tw".to_string(),
+            ..AppSettings::default()
+        };
+        tw_cfg.sanitize();
+        assert_eq!(tw_cfg.language, "zh-TW");
+        let tw_roundtrip: AppSettings =
+            serde_json::from_str(&tw_cfg.to_pretty_json().unwrap()).unwrap();
+        assert_eq!(tw_roundtrip.language, "zh-TW");
 
         let mut tr_cfg = AppSettings {
             language: "tr-TR".to_string(),
