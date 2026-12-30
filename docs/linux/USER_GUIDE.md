@@ -267,6 +267,10 @@ files for good. Wallpapers in a real Steam library are left to Steam: **Hide fro
 them and items from linked folders out of the list, and **Settings**, **Hidden wallpapers**,
 **Restore All** brings them back. The bin button in the panel does whichever of the three fits.
 
+**Filter Results**, **With Sound** leaves only wallpapers with sound of their own or with music you
+added. A video whose sound track has nothing on it is left out; in WebM, MKV, AVI and WMV files
+every sound track counts.
+
 ## Try on desktop
 
 To see a wallpaper on your desktop before keeping it, click it and press **Try on desktop** in

@@ -433,6 +433,14 @@ impl UiSession {
         let _ = self.webview.evaluate_script(&script);
     }
 
+    fn push_sound(&self, found: &[(String, bool)]) {
+        let Ok(json) = serde_json::to_string(found) else {
+            return;
+        };
+        let script = format!("window.__frameReceiveSound && window.__frameReceiveSound({json});");
+        let _ = self.webview.evaluate_script(&script);
+    }
+
     fn push_external_page(&self, page: &ExternalSourcePageResult) {
         let Ok(json) = serde_json::to_string(page) else {
             return;
@@ -583,6 +591,8 @@ pub struct UiApp {
     trial: trying::TrialState,
     workshop_tx: Sender<WorkshopPageResult>,
     workshop_rx: Receiver<WorkshopPageResult>,
+    sound_tx: Sender<Vec<(String, bool)>>,
+    sound_rx: Receiver<Vec<(String, bool)>>,
     external_tx: Sender<ExternalSourcePageResult>,
     external_rx: Receiver<ExternalSourcePageResult>,
     external_dl_prog_tx: Sender<ExternalDownloadProgress>,
@@ -761,6 +771,7 @@ impl UiApp {
         .ok();
         let ipc_inbox = Arc::new(Mutex::new(Vec::new()));
         let (workshop_tx, workshop_rx) = mpsc::channel();
+        let (sound_tx, sound_rx) = mpsc::channel();
         let (external_tx, external_rx) = mpsc::channel();
         let (external_dl_prog_tx, external_dl_prog_rx) = mpsc::channel();
         let (external_dl_tx, external_dl_rx) = mpsc::channel();
@@ -812,6 +823,8 @@ impl UiApp {
             trial: Default::default(),
             workshop_tx,
             workshop_rx,
+            sound_tx,
+            sound_rx,
             external_tx,
             external_rx,
             external_dl_prog_tx,
@@ -1064,6 +1077,11 @@ impl UiApp {
                 }
                 if let Some(ref session) = self.session {
                     session.push_workshop_page(&page_res);
+                }
+            }
+            while let Ok(found) = self.sound_rx.try_recv() {
+                if let Some(ref session) = self.session {
+                    session.push_sound(&found);
                 }
             }
             while let Ok(ext_res) = self.external_rx.try_recv() {
@@ -2817,6 +2835,22 @@ impl UiApp {
                         &[("count", count_s.as_str())],
                     ),
                 }));
+            }
+            UiRequest::FindSound { paths } => {
+                let tx = self.sound_tx.clone();
+                std::thread::spawn(move || {
+                    // In parts, so that a large library on a slow disk fills in step by step.
+                    for part in paths.chunks(64) {
+                        let found = frame_scene::parallel_map(part, |path| {
+                            (path.clone(), frame_scene::has_sound(path.as_ref()))
+                        });
+                        if tx.send(found).is_err() {
+                            return;
+                        }
+                        #[cfg(target_os = "linux")]
+                        crate::window::wake_main_loop();
+                    }
+                });
             }
             UiRequest::DeleteDownloadedWallpaper { path } => {
                 let wp_path = PathBuf::from(&path);

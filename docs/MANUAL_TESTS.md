@@ -485,6 +485,7 @@ Needs two displays of the same aspect ratio.
 
 - [ ] Settings, Library: with a proxy `http://host:port`, a YouTube video is added and plays; an address without `http://` is refused with a message.
 - [ ] Change sort, thumbnail size, folder and filters, close to the tray and open again: all are as left.
+- [ ] Filter Results, "With Sound": wallpapers with sound of their own or added music stay; a video whose sound track has nothing on it goes. Still on after a restart.
 - [ ] Ctrl+click and Shift+click pick several wallpapers; the right-click menu adds them to a folder and a playlist, and Escape unpicks.
 - [ ] Playlists: "Change when frame-rust starts" on, quit and start: another wallpaper shows, and nothing changes after "Stop".
 - [ ] Playlists, OLED care: turn it on with rotation off and set `maxMinutes` of `oledCare` in `settings.json` to 5: each display that is on changes after five minutes, also when the app was restarted in between; one that is off, or whose playlist is Off, keeps its wallpaper.

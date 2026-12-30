@@ -334,6 +334,11 @@ pub enum UiRequest {
     },
     /// Restore all user-hidden library wallpapers (#77).
     RestoreHiddenWallpapers,
+    /// Find out which wallpapers have sound of their own, for the library's filter.
+    FindSound {
+        /// Wallpaper folders and files.
+        paths: Vec<String>,
+    },
     /// Add the folders and screen playlists of Wallpaper Engine to the library (#224).
     ImportWallpaperEngine,
     /// Import one or more files or folders dropped onto the `frame-ui` window via Drag & Drop.
@@ -2128,6 +2133,10 @@ mod tests {
             serde_json::from_str(r#"{"cmd":"setDefaultMonitor","monitor_key":"\\\\.\\DISPLAY1"}"#)
                 .unwrap();
         assert!(matches!(req_mon, UiRequest::SetDefaultMonitor { .. }));
+
+        let sound: UiRequest =
+            serde_json::from_str(r#"{"cmd":"findSound","paths":["C:\\wp\\123"]}"#).unwrap();
+        assert!(matches!(sound, UiRequest::FindSound { paths } if paths == ["C:\\wp\\123"]));
 
         let arrange: UiRequest = serde_json::from_str(r#"{"cmd":"openDisplaySettings"}"#).unwrap();
         assert!(matches!(arrange, UiRequest::OpenDisplaySettings));

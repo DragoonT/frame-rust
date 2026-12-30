@@ -192,6 +192,7 @@
   "filter.resultsFiltered": "فیلتر نتایج (فعال)",
   "filter.showOnly": "فقط نمایش بده:",
   "filter.type": "نوع",
+  "filter.withSound": "دارای صدا",
   "folders.all": "همه",
   "folders.delete": "حذف پوشه",
   "folders.deleteConfirm": "پوشه «{name}» حذف شود؟ تصاویر زمینه آن در کتابخانه شما باقی می‌مانند.",

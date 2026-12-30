@@ -192,6 +192,7 @@
   "filter.resultsFiltered": "Filtrer les résultats (filtre actif)",
   "filter.showOnly": "Afficher uniquement :",
   "filter.type": "Type",
+  "filter.withSound": "Avec du son",
   "folders.all": "Tous",
   "folders.delete": "Supprimer le dossier",
   "folders.deleteConfirm": "Supprimer le dossier « {name} » ? Ses fonds d’écran restent dans votre bibliothèque.",
